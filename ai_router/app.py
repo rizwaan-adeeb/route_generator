@@ -1,9 +1,12 @@
 """Small, offline, loopback-only front end. Run with python -m ai_router.app."""
 
+import hashlib
 import json
+import re
 import threading
 import webbrowser
-from collections import Counter
+import xml.etree.ElementTree as ET
+from collections import Counter, deque
 from contextlib import closing
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +20,7 @@ from zlib import error as CompressionError
 
 from .data import connect, locate, place_names
 from .graph import project
+from .phone import PhoneShare
 from .planner import Planner, Request
 
 DATA_ERRORS = (
@@ -114,7 +118,7 @@ def parse_request(body):
     return request
 
 
-def report(planner, body):
+def report(planner, body, tracks=None):
     request = parse_request(body)
     if request.end:
         # Bound the area before loading a dense local map on a laptop.
@@ -151,20 +155,41 @@ def report(planner, body):
             "No route found within the search limit. Try another start or change the distance."
         )
     with TemporaryDirectory() as folder:
-        return result.export(folder).read_bytes()
+        page = result.export(folder).read_bytes()
+        if tracks is not None:
+            for file in Path(folder).glob("walk-*.gpx"):
+                raw = file.read_bytes()
+                name = ET.fromstring(raw).findtext(".//{*}name")
+                tracks[hashlib.sha256(raw).hexdigest()] = (name + ".gpx", raw)
+        return page
 
 
 class WalkServer(ThreadingHTTPServer):
     def __init__(self, planner, places=()):
-        super().__init__(("127.0.0.1", 0), Handler)
+        self.phone = PhoneShare()
+        self.phone_lock = threading.Lock()
+        self.cancelled = deque(maxlen=64)
+        self.transfer = None
+        self.tracks = {}
         self.planner = planner
-        self.host = f"127.0.0.1:{self.server_port}"
         self.busy = threading.Lock()
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.host = f"127.0.0.1:{self.server_port}"
         options = "".join(
             f'<option value="{escape(name)}"></option>' for name in places
         )
         template = Path(__file__).with_name("start.html").read_text(encoding="utf-8")
         self.home = template.replace("@@PLACES@@", options)
+
+    def stop_transfer(self):
+        self.phone.stop()
+        self.transfer = None
+
+    def server_close(self):
+        with self.phone_lock:
+            self.tracks.clear()
+            self.stop_transfer()
+        super().server_close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -177,7 +202,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; frame-ancestors 'none'; frame-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            "default-src 'none'; frame-ancestors 'none'; frame-src 'self'; connect-src 'self'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
         )
         self.end_headers()
         self.wfile.write(payload)
@@ -189,13 +214,58 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, "Page unavailable.")
         self.reply(200, self.server.home, "text/html")
 
+    def phone_request(self, body):
+        # Never accept a path or file from the browser. Only the latest report
+        # can serve a track. Separate IDs keep late cancels from stopping a retry.
+        try:
+            fields = parse_qs(
+                body.decode("ascii"), max_num_fields=2, strict_parsing=True
+            )
+        except ValueError:
+            return self.reply(400, "Invalid transfer.")
+        session = fields.get("session", [])
+        if len(session) != 1 or not re.fullmatch(r"[0-9a-f-]{36}", session[0]):
+            return self.reply(400, "Invalid transfer.")
+        server = self.server
+        if self.path == "/phone/stop":
+            # A Cancel or pagehide request can arrive before its matching start.
+            server.cancelled.append(session[0])
+            if session[0] == server.transfer:
+                server.stop_transfer()
+            return self.reply(200, "")
+        if session[0] in server.cancelled:
+            return self.reply(409, "Transfer cancelled.")
+        track = fields.get("track", [""])[0]
+        if track not in server.tracks:
+            return self.reply(
+                409, "This walk is no longer current. Run the search again."
+            )
+        try:
+            import segno
+        except ImportError:
+            return self.reply(
+                503, "QR support is missing. Download the GPX and AirDrop it instead."
+            )
+        server.stop_transfer()
+        try:
+            url = server.phone.start(*server.tracks[track])
+            qr = segno.make_qr(url, error="m").png_data_uri(scale=6)
+        except (ValueError, OSError):
+            server.stop_transfer()
+            return self.reply(
+                503,
+                "Couldn’t start sharing. Check your Mac’s Wi-Fi or AirDrop the GPX instead.",
+            )
+        server.transfer = session[0]
+        return self.reply(200, qr)
+
     def do_POST(self):
         if (
             self.headers.get("Host") != self.server.host
             or self.headers.get("Origin") != "http://" + self.server.host
         ):
             return self.reply(403, "Please reopen the local planner.")
-        if self.path != "/plan":
+        if self.path not in ("/plan", "/phone", "/phone/stop"):
             return self.reply(404, "Page unavailable.")
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             return self.reply(415, "Use the planning form.")
@@ -209,12 +279,21 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length)
         if len(body) != length:
             return self.reply(400, "Incomplete request.")
+        if self.path != "/plan":
+            with self.server.phone_lock:
+                return self.phone_request(body)
         if not self.server.busy.acquire(blocking=False):
             return self.reply(
                 409, "A walk is already being planned. Please try again shortly."
             )
         try:
-            page = report(self.server.planner, body)
+            with self.server.phone_lock:
+                self.server.stop_transfer()
+                self.server.tracks.clear()
+            tracks = {}
+            page = report(self.server.planner, body, tracks)
+            with self.server.phone_lock:
+                self.server.tracks = tracks
         except NoMatches as exc:
             return self.reply(
                 422,

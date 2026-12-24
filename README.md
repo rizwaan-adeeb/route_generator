@@ -39,6 +39,31 @@ endpoints up to 8.5 km apart in a straight line. The CLI exposes more options.
 
 ## Take a walk on a Garmin
 
+### From a Mac to an iPhone
+
+1. Connect both devices to the same trusted Wi-Fi. Choose your walk and
+   direction, then open **Garmin Connect** above the map and click
+   **Show iPhone QR code**. Keep the planner open.
+2. Scan with the iPhone Camera, tap the link and download the GPX. Find it
+   in Safari’s Downloads or the Files app. From the share sheet choose
+   **Garmin Connect** (look under **More** if necessary).
+3. Select **Hiking**, review and save the course, then **Send to Device**
+   and sync. On a fēnix 7S, select **Hike**, hold **MENU** and choose
+   **Navigate → Courses**. Select the course and **Do Course**.
+
+The QR code is made locally. Only when requested, a separate server makes
+the selected GPX available over unencrypted HTTP on the Mac’s private Wi-Fi
+address for two minutes. Anyone who can reach it with the link can download
+the route. Use **Stop sharing** to end access early. Changing the walk or
+direction, closing the Garmin panel or starting a search also stops sharing.
+The planner itself stays on the Mac.
+
+If asked, allow incoming connections only on a trusted network. If the
+network isolates devices, Wi-Fi is unavailable or you prefer to avoid local
+HTTP, use **Download GPX only** and AirDrop the file to your iPhone.
+
+### Using Garmin Connect on the web
+
 1. In the local planner, choose the walk and, for a loop, the direction.
    Open **Garmin Connect** above the map. **Download GPX & open Garmin**
    saves the selected track and opens [Garmin Courses](https://connect.garmin.com/app/courses)

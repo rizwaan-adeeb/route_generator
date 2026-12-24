@@ -1,5 +1,6 @@
 """Small offline tests for the local user interface and form contract."""
 
+from hashlib import sha256
 from http.client import HTTPConnection
 from pathlib import Path
 from sqlite3 import DatabaseError
@@ -121,6 +122,63 @@ class ServerTests(TestCase):
         self.assertEqual(self.call(Host="localhost")[0], 403)
         self.assertEqual(self.call(body=b"a" * 9000)[0], 400)
         self.planner.plan.assert_not_called()
+
+    def test_phone_only_shares_current_generated_track(self):
+        raw = b"<gpx><trk><name>W1R 8.3km 362e</name></trk></gpx>"
+        track = sha256(raw).hexdigest()
+
+        def export(folder):
+            path = Path(folder) / "walks.html"
+            path.write_text("<html>walk</html>")
+            (path.parent / "walk-1-reverse.gpx").write_bytes(raw)
+            return path
+
+        self.planner.plan.return_value = SimpleNamespace(walks=[1], export=export)
+        phone = self.server.phone = Mock()
+        phone.start.return_value = "http://127.0.0.1:1234/test.gpx"
+        self.assertEqual(self.call()[0], 200)
+        body = f"session={'a' * 36}&track={track}"
+        for headers in ({"Host": "example.org"}, {"Origin": "https://example.org"}):
+            self.assertEqual(self.call(path="/phone", body=body, **headers)[0], 403)
+        self.assertEqual(self.call(path="/phone", body="session=bad")[0], 400)
+        self.assertEqual(
+            self.call(path="/phone", body=body.replace(track, "../x"))[0], 409
+        )
+        phone.start.assert_not_called()
+        status, png = self.call(path="/phone", body=body)
+        self.assertEqual(status, 200)
+        self.assertTrue(png.startswith(b"data:image/png;base64,iVBOR"))
+        phone.start.assert_called_once_with("W1R 8.3km 362e.gpx", raw)
+        phone.reset_mock()
+        self.assertEqual(self.call(body=b"km=3")[0], 422)
+        phone.stop.assert_called_once()
+        self.assertEqual(self.call(path="/phone", body=body)[0], 409)
+        phone.start.assert_not_called()
+
+    def test_cancel_before_start_and_stale_stop(self):
+        self.server.tracks["id"] = ("selected.gpx", b"selected")
+        phone = self.server.phone = Mock()
+        phone.start.return_value = "http://127.0.0.1:1234/test.gpx"
+        a, b = ("session=" + char * 36 for char in "ab")
+        self.assertEqual(self.call(path="/phone/stop", body=a)[0], 200)
+        self.assertEqual(self.call(path="/phone", body=b + "&track=id")[0], 200)
+        phone.reset_mock()
+        self.assertEqual(self.call(path="/phone", body=a + "&track=id")[0], 409)
+        self.assertEqual(self.call(path="/phone/stop", body=a)[0], 200)
+        phone.start.assert_not_called()
+        phone.stop.assert_not_called()
+        self.assertEqual(self.call(path="/phone/stop", body=b)[0], 200)
+        phone.stop.assert_called_once()
+
+    def test_missing_wifi_does_not_disable_planner(self):
+        self.server.tracks["id"] = ("selected.gpx", b"selected")
+        with patch("ai_router.phone._wifi_address", side_effect=ValueError):
+            status, body = self.call(
+                path="/phone", body="session=" + "a" * 36 + "&track=id"
+            )
+        self.assertEqual(status, 503)
+        self.assertIn(b"AirDrop", body)
+        self.assertEqual(self.call("GET", "/", None)[0], 200)
 
     def test_bad_data_responses(self):
         for failure in (BadZipFile(), DatabaseError()):

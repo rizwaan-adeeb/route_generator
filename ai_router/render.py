@@ -283,6 +283,7 @@ def export(result, folder):
             fname = f"walk-{i}{suffix}.gpx"
             (folder / fname).write_bytes(raw)
             data = base64.b64encode(raw).decode()
+            track_id = hashlib.sha256(raw).hexdigest()
             charts.append(f'<div class="way{way}">{chart(walk)}</div>')
             items = []
             for number, (km, idx) in enumerate(visits[way], 1):
@@ -292,7 +293,7 @@ def export(result, folder):
                 )
             text = "Download reverse GPX" if way else "Download GPX"
             itineraries.append(
-                f'<div class="way{way}"><ol>{"".join(items) or "No mapped stops found."}</ol><a data-course="{course}" download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'
+                f'<div class="way{way}"><ol>{"".join(items) or "No mapped stops found."}</ol><a data-track="{track_id}" data-course="{course}" download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'
             )
         ascent = f"{w.ascent:.0f} m up" if w.ascent is not None else "Ascent unknown"
         tabs.append(

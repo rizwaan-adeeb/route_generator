@@ -61,9 +61,17 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 @media(max-height:400px){#plan>.actions small{display:none}#plan>.actions{padding:5px 0}}
 #garmin{border:1px solid var(--line);padding:12px 16px;border-radius:14px;margin-top:12px}
 #garmin p{margin:10px 0}
-#handoff{color:white;background:var(--green)}
+#phone{color:white;background:var(--green)}
+#garmin a{background:#fffefa;color:var(--ink)}
+#scan{margin:14px 0;padding:14px;background:#e7efe2;display:flex;align-items:center;gap:20px;flex-wrap:wrap;border-radius:12px}
+#scan div{flex:1 1 250px}
+#scan img{max-width:100%;height:auto;border-radius:6px}
+#scan ol{padding-left:20px;font-size:15px}
+#scan li+li{margin-top:6px}
+#remaining{font-variant-numeric:tabular-nums}
+#phoneNote:empty{display:none}
 #garmin a{font-size:14px;padding:10px 14px}
-@media(max-width:520px){#garmin .row a{flex-basis:100%}}
+@media(max-width:520px){#garmin .row>*{flex-basis:100%}}
 </style></head>
 <body><main>
 <header><span class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#18593e"/><path d="M5 23L13 9L18 18L22 12L28 23" fill="none" stroke="#ecf7df" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="7" r="2.4" fill="#efb56c"/></svg>AI Router</span><small>Oxfordshire · Offline</small></header>
@@ -106,10 +114,22 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <div class="actions"><h2 tabindex="-1">Your walks</h2><div class="row"><button id="edit">Edit search</button><a id="save" download="walks.html">Save all walks ↓</a></div></div>
 <details id="garmin">
 <summary>Garmin Connect · <span id="choice">Select a walk</span></summary>
-<p>Download this walk and open Garmin Connect in a new tab. You choose when to upload the file.</p>
-<div class="row"><a id="handoff" hidden href="https://connect.garmin.com/app/courses" rel="noopener noreferrer" target="_blank">Download GPX &amp; open Garmin ↗</a>
+<p class="hint">On trusted Wi-Fi, share just this GPX for two minutes. Anyone on the network with the QR link can download it. The transfer is unencrypted.</p>
+<div class="row"><button id="phone" type="button" hidden aria-controls="scan" aria-expanded="false">Show iPhone QR code</button>
+<a id="handoff" hidden href="https://connect.garmin.com/app/courses" rel="noopener noreferrer" target="_blank">Download GPX &amp; open Garmin ↗</a>
 <a id="course" hidden>Download GPX only</a></div>
-<p class="hint">In Garmin Courses, select <strong>Import</strong> and choose <strong id="filename">the GPX</strong> from Downloads. Select <strong>Hiking</strong>, save, then use <strong>Send to Device</strong> and sync your watch.</p>
+<p class="hint" id="phoneNote" role="status"></p>
+<div id="scan" hidden>
+<img id="qr" alt="Scan with your iPhone camera to download this GPX">
+<div><strong>Share with iPhone · <span id="remaining"></span> left</strong>
+<ol>
+<li>Connect to the same Wi-Fi as this Mac. Scan with Camera, tap the link and download the file.</li>
+<li>Open the GPX in Files → Downloads. Tap <strong>Share → Garmin Connect</strong> (try More if needed).</li>
+<li>Choose <strong>Hiking</strong>, save, then <strong>Send to Device → fēnix 7S</strong> and sync.</li>
+</ol>
+<small>Keep the planner open. If your Mac asks, allow incoming connections only on trusted Wi-Fi. If blocked, AirDrop the downloaded GPX instead.</small></div>
+</div>
+<p class="hint" id="desktopTip">On the web, choose <strong>Import</strong> in Garmin Courses and select <strong id="filename">the GPX</strong>. Choose <strong>Hiking</strong>, save, then use <strong>Send to Device</strong> and sync.</p>
 </details>
 <iframe title="Walking routes and GPX downloads" sandbox="allow-scripts allow-downloads"></iframe>
 </section>
@@ -120,7 +140,44 @@ const $=selector=>document.querySelector(selector), form=$('#plan'), fields=form
 const results=$('#results'), message=$('#message'), frame=$('iframe');
 const tracks=new Map();
 $('#handoff').onclick=()=>$('#course').click();
+const phone=$('#phone'), note=$('#phoneNote'), scan=$('#scan');
+let transfer=null, timer;
+function revoke(session){
+  return fetch('/phone/stop',{method:'POST',body:new URLSearchParams({session}),keepalive:true});
+}
+function stopPhone(text=''){
+  const session=transfer;
+  transfer=null;clearInterval(timer);scan.hidden=true;$('#qr').removeAttribute('src');
+  $('#desktopTip').hidden=false;note.textContent=text;
+  phone.setAttribute('aria-expanded','false');phone.textContent='Show iPhone QR code';
+  if(session)revoke(session).then(r=>{if(!r.ok)throw Error()}).catch(()=>{
+    if(!transfer)note.textContent='Couldn’t confirm the stop. The link expires automatically after two minutes.';
+  });
+}
+phone.onclick=async()=>{
+  if(transfer){stopPhone();return}
+  const session=crypto.randomUUID(), track=phone.dataset.track;
+  transfer=session;note.textContent='Preparing QR code…';phone.textContent='Cancel';
+  try{
+    const response=await fetch('/phone',{method:'POST',body:new URLSearchParams({track,session})});
+    const qr=await response.text();
+    if(transfer!==session){if(response.ok)revoke(session).catch(()=>{});return}
+    if(!response.ok){stopPhone(qr);return}
+    $('#qr').src=qr;scan.hidden=false;$('#desktopTip').hidden=true;note.textContent='';
+    phone.setAttribute('aria-expanded','true');phone.textContent='Stop sharing';
+    const until=Date.now()+120000;
+    function tick(){
+      const left=Math.ceil((until-Date.now())/1000);
+      if(left<=0){stopPhone('Link expired. Show a new code to share again.');return}
+      $('#remaining').textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+    }
+    tick();timer=setInterval(tick,1000);
+  }catch{if(transfer===session)stopPhone('Couldn’t reach the planner. Reopen it or AirDrop the downloaded GPX.')}
+};
+$('#garmin').ontoggle=()=>{if(!$('#garmin').open)stopPhone()};
+window.addEventListener('pagehide',()=>stopPhone());
 function clearCourse(){
+  stopPhone();phone.hidden=true;delete phone.dataset.track;
   tracks.clear();$('#handoff').hidden=$('#course').hidden=true;$('#course').removeAttribute('href');
   $('#filename').textContent='the GPX';$('#choice').textContent='Select a walk';$('#garmin').open=false;
 }
@@ -130,7 +187,9 @@ window.addEventListener('message',event=>{
   const {type,height,file}=event.data||{};
   if(type==='walk-choice' && tracks.has(file)){
     const link=$('#course');
-    const {url,name}=tracks.get(file);
+    const {url,name,track}=tracks.get(file);
+    if(phone.dataset.track!==track)stopPhone();
+    phone.dataset.track=track;phone.hidden=false;
     link.href=url;link.download=name+'.gpx';link.hidden=false;
     $('#filename').textContent=link.download;$('#handoff').hidden=false;
     $('#choice').textContent=file.replace('.gpx','').replace('walk-','Walk ').replace('-reverse',' · reverse');
@@ -239,7 +298,7 @@ form.onsubmit=async event=>{
     const doc=new DOMParser().parseFromString(page,'text/html');
     for(const a of doc.querySelectorAll('a[download]')){
       const url=a.getAttribute('href')||'';
-      if(/^walk-\d+(-reverse)?\.gpx$/.test(a.download) && url.startsWith('data:application/gpx+xml;base64,'))tracks.set(a.download,{url,name:a.dataset.course});
+      if(/^walk-\d+(-reverse)?\.gpx$/.test(a.download) && url.startsWith('data:application/gpx+xml;base64,'))tracks.set(a.download,{url,name:a.dataset.course,track:a.dataset.track});
     }
     frame.srcdoc=page;results.hidden=false;form.hidden=true;message.textContent='';
     $('h2').focus();window.scrollTo(0,0);
