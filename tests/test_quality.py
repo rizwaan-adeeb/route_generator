@@ -161,11 +161,20 @@ class QualityTests(unittest.TestCase):
             patch("ai_router.planner.locate", return_value=(-1, 51.7)),
         ):
             self.area.snap.side_effect = [(0, 0), (1, 0)]
-            planner = Planner()
-            planner.terrain = self.terrain
+            with patch("ai_router.planner.Terrain", return_value=self.terrain):
+                planner = Planner()
             result = planner.plan(r)
             self.assertEqual(result.walks[0].path, [0, 2, 1])
             self.assertEqual(result.rejections, {"max_road_m": 1})
+
+    def test_duplicate_map_features_count_as_one_stop(self):
+        self.area.stops = [
+            Stop("pub", name, (100, 0), 1, 0, True, {}) for name in ("Crown", " Crown ")
+        ]
+        r = Request("A", km=0.4, require={"pub": 2})
+        self.assertIsNone(analyse(self.area, self.loop, r, self.terrain, None))
+        self.area.stops[1].name = "George"
+        self.assertIsNotNone(analyse(self.area, self.loop, r, self.terrain, None))
 
     def test_first_failure_only(self):
         r = Request("A", km=0.4, tolerance_km=0.01, max_road_m=0, require={"pub": 1})
@@ -187,8 +196,8 @@ class QualityTests(unittest.TestCase):
             patch("ai_router.planner.Area", return_value=self.area),
             patch("ai_router.planner.locate", return_value=(-1, 51.7)),
         ):
-            planner = Planner()
-            planner.terrain = self.terrain
+            with patch("ai_router.planner.Terrain", return_value=self.terrain):
+                planner = Planner()
             r = Request("A", km=0.4, require={"bench": 10**9})
             result = planner.plan(r)
             self.assertTrue(result.searched)

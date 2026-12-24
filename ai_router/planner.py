@@ -140,6 +140,16 @@ class Result:
         return export(self, Path(folder))
 
 
+def _verified_stops(stops):
+    """Count a named facility mapped at the same access node only once."""
+    seen = set()
+    for stop in stops:
+        key = (stop.node, stop.kind, stop.name.strip().casefold())
+        if stop.linked and stop.offset <= 40 and key not in seen:
+            seen.add(key)
+            yield stop
+
+
 def _roads(edges, circular):
     total = longest = run = 0.0
     first = None
@@ -189,7 +199,7 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
         for s in area.stops
         if s.node in visited and s.kind != "parking" and s.offset <= 40
     ]
-    verified = Counter(s.kind for s in stops if s.linked)
+    verified = Counter(s.kind for s in _verified_stops(stops))
     if any(verified[k] < v for k, v in request.require.items()):
         return reject("require")
     xy = [G.nodes[n]["xy"] for n in path]
@@ -375,8 +385,8 @@ class Planner:
             destination, offset = area.snap(end)
             offsets.append(offset)
         linked = {}
-        for stop in area.stops:
-            if stop.linked and stop.offset <= 40 and stop.kind in r.require:
+        for stop in _verified_stops(area.stops):
+            if stop.kind in r.require:
                 linked.setdefault(stop.node, Counter())[stop.kind] += 1
         via = set(linked)
         if not via:
