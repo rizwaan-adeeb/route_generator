@@ -12,7 +12,9 @@ while you use the app. Stop it with Control-C. Alternatively run
 `.venv/bin/python -m ai_router.app` from this folder. The launcher opens an
 address on this Mac only. There are no online geocoding or tile requests.
 
-1. Start with the Watlington loop or choose another example. Type a town or
+1. Try the Watlington loop, the woodland walk at Badbury, an out-and-back at
+   Rushy Common or the path to Pyrton. Badbury and Rushy Common start at
+   nearby parking and cap continuous road sections at 300 m. Type a town or
    village for suggestions, or enter coordinates. Pick whether to start there
    or look for nearby parking.
 2. Choose what you prefer. Open **Limits, required stops and paths to avoid**

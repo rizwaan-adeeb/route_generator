@@ -68,7 +68,8 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <p>Choose a starting point and compare up to three walks. Save a map or take a GPX track with you.</p>
 <div class="row"><span class="kicker">Try a walk</span>
 <button type="button" data-preset="circular">Watlington loop · 8 km</button>
-<button type="button" data-preset="out-and-back">Out and back · 5 km</button>
+<button type="button" data-preset="out-and-back">Rushy Common · 4 km</button>
+<button type="button" data-preset="woodland">Badbury woods · 3 km</button>
 <button type="button" data-preset="point-to-point">Watlington to Pyrton</button></div>
 <div class="panel">
 <fieldset><legend>Route</legend>
@@ -82,7 +83,7 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <label>Parking search radius (km)<input type="number" name="radius_km" value="1.2" min="0.1" max="5" step="any" required></label>
 </div></fieldset>
 <fieldset><legend>Prefer along the way</legend><div class="row choices" id="prefer"></div></fieldset>
-<details><summary>Limits, required stops and paths to avoid</summary>
+<details><summary>Limits, required stops and paths to avoid<span id="roadSummary"></span></summary>
 <div class="grid limits">
 <label>Distance tolerance (± km)<input name="tolerance_km" type="number" value="1" min=".1" max="3" step="any" required></label>
 <label>Maximum walking time (min)<input name="max_minutes" type="number" min="1" max="1440" placeholder="Excludes breaks"></label>
@@ -133,6 +134,8 @@ function sync(){
   const open=fields.kind.value==='point-to-point', parking=fields.parking.value!=='none';
   fields.end.disabled=fields.end.parentElement.hidden=!open;fields.end.required=open;
   fields.radius_km.disabled=fields.radius_km.parentElement.hidden=!parking;
+  const cap=fields.max_road_m.value;
+  $('#roadSummary').textContent=cap?' · '+cap+' m road limit':'';
   $('#parkingHint').textContent=parking?'The walk starts at a car park near your chosen place. Check charges and availability.':'The walk starts at the nearest mapped path node.';
   document.querySelectorAll('.stop').forEach(pair=>pair.lastChild.hidden=!pair.querySelector('input').checked);
   fields.km.required=!open;fields.km.max=open?'12':'20';
@@ -144,10 +147,20 @@ function clearResult(){
   results.hidden=true;frame.removeAttribute('srcdoc');frame.style.height='';message.textContent='';
   if($('#save').hasAttribute('href')){URL.revokeObjectURL($('#save').href);$('#save').removeAttribute('href')}
 }
-function preset(kind){
-  form.reset();clearResult();$('details').open=false;fields.kind.value=kind;
-  if(kind!=='circular'){fields.parking.value='none';fields.max_ascent.value='';fields.km.value=kind==='point-to-point'?'':'5'}
-  if(kind==='point-to-point')fields.end.value='Pyrton';
+function preset(example){
+  form.reset();clearResult();$('details').open=false;
+  if(example==='point-to-point'){
+    fields.kind.value=example;fields.parking.value='none';fields.max_ascent.value='';
+    fields.km.value='';fields.end.value='Pyrton';
+  }else if(example!=='circular'){
+    const woods=example==='woodland';
+    fields.start.value=woods?'Badbury car park':'Rushy Common Nature Reserve';
+    fields.kind.value=woods?'circular':'out-and-back';
+    fields.radius_km.value='0.75';fields.km.value=woods?'3':'4';
+    fields.max_ascent.value='';fields.max_road_m.value='300';
+    const preferences=woods?['offroad','woodland']:['flat','offroad','water'];
+    fields.prefer.forEach(b=>b.checked=preferences.includes(b.value));
+  }
   sync();fields.start.focus();
 }
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>preset(b.dataset.preset));
@@ -185,7 +198,7 @@ form.onsubmit=async event=>{
       for(const [key,value] of Object.entries(alternatives)){
         const button=document.createElement('button');
         button.type='button';button.textContent='Retry with '+value+' '+labels[key];
-        button.onclick=()=>{fields[key].value=value;if(fields[key].closest('details'))$('details').open=true;form.requestSubmit()};
+        button.onclick=()=>{fields[key].value=value;sync();if(fields[key].closest('details'))$('details').open=true;form.requestSubmit()};
         message.append(' ',button);
       }
       message.scrollIntoView({block:'nearest'});return;

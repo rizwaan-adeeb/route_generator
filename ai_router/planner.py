@@ -269,13 +269,17 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
     if request.kind != "out-and-back":
         score += 0.15 * max(0, 1 - 2 * repeat)
         weight += 0.15
-    reasons = [
-        f"{values[k]:.0%} {k}"
-        if k in SETTINGS
-        else k.replace("_", " ") + (" nearby" if v < 1 else "")
-        for k, v in prefs.items()
-        if v > 0.01
-    ]
+    reasons = []
+    for k, value in prefs.items():
+        if k in ("flat", "hills"):
+            if up is not None:
+                reasons.append(f"{up / km:.0f} m climb per km")
+        elif value > 0.01 and k in SETTINGS:
+            label = {"offroad": "on paths and tracks", "water": "near water"}.get(k, k)
+            share = ">99%" if 0.995 <= value < 1 - 1e-9 else f"{value:.0%}"
+            reasons.append(f"{share} {label}")
+        elif value > 0 and k in POIS:
+            reasons.append(k.replace("_", " ") + (" nearby" if value < 1 else ""))
     warnings = []
     if any(
         max(abs(a - b) for a, b in zip(p, area.centre)) > area.radius - 100 for p in xy
