@@ -64,7 +64,7 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <header><span class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#18593e"/><path d="M5 23L13 9L18 18L22 12L28 23" fill="none" stroke="#ecf7df" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="7" r="2.4" fill="#efb56c"/></svg>AI Router</span><small>Oxfordshire · Offline</small></header>
 <form id="plan">
 <fieldset id="inputs">
-<h1>Plan a walk</h1>
+<h1 tabindex="-1">Plan a walk</h1>
 <p>Choose a starting point and compare up to three walks. Save a map or take a GPX track with you.</p>
 <div class="row"><span class="kicker">Try a walk</span>
 <button type="button" data-preset="circular">Watlington loop · 8 km</button>
@@ -147,6 +147,12 @@ function clearResult(){
   results.hidden=true;frame.removeAttribute('srcdoc');frame.style.height='';message.textContent='';
   if($('#save').hasAttribute('href')){URL.revokeObjectURL($('#save').href);$('#save').removeAttribute('href')}
 }
+function focusRoute(){
+  if(matchMedia('(pointer: coarse)').matches){
+    $('h1').focus({preventScroll:true});
+    $('.panel').scrollIntoView({block:'start'});
+  }else fields.start.focus();
+}
 function preset(example){
   form.reset();clearResult();$('details').open=false;
   if(example==='point-to-point'){
@@ -161,7 +167,7 @@ function preset(example){
     const preferences=woods?['offroad','woodland']:['flat','offroad','water'];
     fields.prefer.forEach(b=>b.checked=preferences.includes(b.value));
   }
-  sync();fields.start.focus();
+  sync();focusRoute();
 }
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>preset(b.dataset.preset));
 form.oninput=()=>{clearResult();sync()};
@@ -171,7 +177,7 @@ fields.kind.onchange=()=>{
   sync();
 };
 form.addEventListener('invalid',e=>{if(e.target.closest('details'))$('details').open=true},true);
-$('#edit').onclick=()=>{clearResult();form.hidden=false;fields.start.focus();window.scrollTo(0,0)};
+$('#edit').onclick=()=>{clearResult();form.hidden=false;window.scrollTo(0,0);focusRoute()};
 $('#inputs').addEventListener('focusin',event=>{
   if(event.target.getBoundingClientRect().bottom>$('#plan>.actions').getBoundingClientRect().top){
     event.target.scrollIntoView({block:'center'});

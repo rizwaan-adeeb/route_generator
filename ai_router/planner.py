@@ -272,7 +272,7 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
     reasons = []
     for k, value in prefs.items():
         if k in ("flat", "hills"):
-            if up is not None:
+            if up is not None and not (k == "hills" and "flat" in prefs):
                 reasons.append(f"{up / km:.0f} m climb per km")
         elif value > 0.01 and k in SETTINGS:
             label = {"offroad": "on paths and tracks", "water": "near water"}.get(k, k)

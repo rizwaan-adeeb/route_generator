@@ -39,7 +39,7 @@ function chooseDirection(button,reverse){
 }
 function draw(){
   svg.setAttribute('viewBox',box.join(' '));
-  if(embedded)svg.style.touchAction=box[2]>=800?'pan-y':'none';
+  svg.style.touchAction=box[2]>=800?'pan-y':'none';
   svg.style.setProperty('--symbol',Math.min(1,1.5*box[2]/800));
 }
 function resetMap(){box=[0,0,800,630];draw()}
