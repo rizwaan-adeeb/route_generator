@@ -9,12 +9,22 @@ section{display:grid;grid-template-columns:1.65fr 1fr;gap:32px}section[hidden]{d
 .town{fill:#4a5e50;font:italic 17px Georgia;paint-order:stroke;stroke:#faf9f3;stroke-width:3}.pin{fill:white;text-anchor:middle;font:bold 14px system-ui;cursor:help}.pin circle{stroke:white;stroke-width:2}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}strong{font:normal clamp(18px,1.65vw,26px) Georgia}small,footer{display:block;color:#51695d;font-size:13px}h3{border-top:1px solid #d6dbd3;padding-top:16px;margin:20px 0 8px}p{margin:9px 0}.chart{fill:#4b6255;font:14px system-ui;width:100%}ol{padding:0}li{list-style:none;display:flex;align-items:center;gap:10px;margin:10px 0}b{display:grid;place-items:center;background:#b55225;color:white;border-radius:50%;width:24px;height:24px;font-size:13px}a{display:inline-block;text-decoration:none}footer{margin-top:26px;border-top:1px solid #d6dbd3;padding:16px 0}
 @media(max-width:850px){body{padding:20px 4%}section{grid-template-columns:1fr;gap:20px}.stats strong{font-size:19px}}
+.directions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.directions button{border-radius:10px;text-align:left;padding:12px;font-size:15px}
+.directions span{display:block;font-size:13px;font-weight:400;line-height:1.5}
+section.reverse .way0,section:not(.reverse) .way1{display:none}
+section.reverse .arrow{transform:rotate(180deg);transform-box:fill-box;transform-origin:center}
+.road{font-size:14px}.road span{display:inline-block;border-top:5px solid #74478b;width:21px;vertical-align:middle;margin-right:7px}
 </style>
 <header><div class="eyebrow">AI Router &nbsp; / &nbsp; Oxfordshire &nbsp; / &nbsp; @@KIND@@</div><h1>@@TITLE@@</h1></header>
 <nav>@@TABS@@</nav>@@PANELS@@
 <footer>@@COUNT@@ candidate walks checked. Walking times exclude breaks. The map shows selected walking paths and land features. Terrain estimates can miss short steep sections. Nearby stops may be inaccessible. Check rights of way, restrictions, current conditions and parking before setting out.<br>© OpenStreetMap contributors (openstreetmap.org/copyright, ODbL) · @@DATE@@ via Geofabrik. Contains OS data © Crown copyright and database right 2026.</footer>
 <script>
 let svg,box;
+function chooseDirection(button,reverse){
+  button.closest('section').classList.toggle('reverse',Boolean(reverse));
+  button.parentElement.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===button));
+}
 function draw(){svg.setAttribute('viewBox',box.join(' '))}
 function resetMap(){box=[0,0,800,630];draw()}
 function zoom(k){let w=Math.min(1000,Math.max(80,box[2]/k)),h=w*630/800;box=[box[0]+(box[2]-w)/2,box[1]+(box[3]-h)/2,w,h];draw()}

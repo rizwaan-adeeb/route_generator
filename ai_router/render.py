@@ -2,6 +2,7 @@
 
 import base64
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from html import escape
 from itertools import pairwise
 from math import dist
@@ -11,6 +12,7 @@ import numpy as np
 from shapely.geometry import box
 
 from .graph import PATHS
+from .routing import is_road
 
 
 def gpx(G, w, title):
@@ -53,7 +55,70 @@ def chart(w):
     <text x="50" y="119">0</text><text x="490" y="119" text-anchor="end">{w.km:.2f} km</text></svg>'''
 
 
-def map_svg(result, w):
+def reverse_loop(w):
+    """Keep each terrain sample attached to the same point on the path."""
+    d, z = w.profile
+    return replace(
+        w, path=w.path[::-1], profile=(d[-1] - d[::-1], None if z is None else z[::-1])
+    )
+
+
+def final_climb(w):
+    """Ascent after the two-thirds mark, interpolating across its boundary."""
+    d, z = w.profile
+    if z is None:
+        return None
+    cut = d[-1] * 2 / 3
+    heights = np.r_[np.interp(cut, d, z), z[d > cut]]
+    return float(np.maximum(np.diff(heights), 0).sum())
+
+
+def arrivals(G, w):
+    """Compute first encounters afresh for each direction, including repeated nodes."""
+    first = {w.path[0]: 0.0}
+    distance = 0.0
+    for u, v in pairwise(w.path):
+        distance += G[u][v]["length"]
+        first.setdefault(v, distance / 1000)
+    return sorted(((first[s.node], i) for i, s in enumerate(w.stops)))
+
+
+def direction_picker(walks, visits):
+    if len(walks) == 1:
+        return ""
+    buttons = []
+    for i, w in enumerate(walks):
+        climb = final_climb(w)
+        details = []
+        if climb is not None:
+            details.append(f"{climb:.0f} m up in last third")
+        for km, idx in visits[i]:
+            s = w.stops[idx]
+            if s.linked and s.kind == "viewpoint":
+                details.append(f"First viewpoint at {km:.1f} km")
+                break
+        label = "Reverse" if i else "Original"
+        buttons.append(
+            f'<button aria-pressed="{str(not i).lower()}" onclick="chooseDirection(this,{i})">{label}<span>{"<br>".join(details)}</span></button>'
+        )
+    return (
+        '<h3>Which way round?</h3><div class="directions" role="group" aria-label="Loop direction">'
+        + "".join(buttons)
+        + "</div>"
+    )
+
+
+def stop_text(s):
+    label = escape(s.name)
+    if s.name.lower() != s.kind.replace("_", " "):
+        label += " · " + s.kind.replace("_", " ")
+    note = (
+        "on route" if s.linked else f"nearby · {s.offset:.0f} m gap · access unverified"
+    )
+    return label, note
+
+
+def map_svg(result, w, visits):
     area = result.area
     G = area.G
     coords = np.array([G.nodes[n]["xy"] for n in w.path])
@@ -107,8 +172,34 @@ def map_svg(result, w):
         out.append(
             f'<path d="{line(coords)}" stroke="{col}" stroke-width="{width}" stroke-linejoin="round" fill="none" vector-effect="non-scaling-stroke"/>'
         )
-    stops = sorted(w.stops, key=lambda s: w.path.index(s.node))
-    items = []
+    roads = "".join(
+        line(coords[i : i + 2])
+        for i, (u, v) in enumerate(pairwise(w.path))
+        if is_road(G[u][v])
+    )
+    if roads:
+        out.append(
+            f'<path d="{roads}" stroke="#74478b" stroke-width="6" stroke-linecap="round" fill="none" vector-effect="non-scaling-stroke"/>'
+        )
+    if result.request.kind != "out-and-back":
+        # Draw arrows along the actual edges and skip ambiguous retraced portions.
+        edges = list(pairwise(w.path))
+        directed = set(edges)
+        deltas = np.diff(coords, axis=0)
+        distances = np.r_[0, np.cumsum(np.linalg.norm(deltas, axis=1))]
+        for pos in np.arange(0.05, 1, 0.1) * distances[-1]:
+            j = np.searchsorted(distances, pos, side="right") - 1
+            if edges[j][::-1] in directed:
+                continue
+            dx, dy = deltas[j]
+            point = coords[j] + deltas[j] * (pos - distances[j]) / (
+                distances[j + 1] - distances[j]
+            )
+            angle = np.degrees(np.arctan2(-dy, dx))
+            out.append(
+                f'<g transform="translate({xy(point)}) rotate({angle:.1f})"><path class="arrow" d="M-5 -6L5 0L-5 6Z" fill="white" stroke="#153f34" stroke-width="1.6"/></g>'
+            )
+    numbers = [{idx: i for i, (_, idx) in enumerate(order, 1)} for order in visits]
     used = [coords[0], coords[-1]]
 
     # Keep clustered markers legible at the initial zoom, with leader lines.
@@ -123,39 +214,29 @@ def map_svg(result, w):
                     return candidate
         return point
 
-    for i, s in enumerate(stops, 1):
-        label = escape(s.name)
+    for idx, s in enumerate(w.stops):
+        label, note = stop_text(s)
         pin = marker(s.xy)
         if dist(s.xy, pin) > 0:
             out.append(
                 f'<path d="{line([s.xy, pin])}" stroke="#7b472f" stroke-width="1.5"/>'
             )
-        note = (
-            "on route"
-            if s.linked
-            else f"nearby · {s.offset:.0f} m gap · access unverified"
-        )
-        km = (
-            sum(
-                G[a][b]["length"]
-                for a, b in pairwise(w.path[: w.path.index(s.node) + 1])
-            )
-            / 1000
-        )
-        if s.name.lower() != s.kind.replace("_", " "):
-            label += " · " + s.kind.replace("_", " ")
-        items.append(
-            f"<li><b>{i}</b><div>{label}<small>{km:.1f} km · {note}</small></div></li>"
+        pin_numbers = "".join(
+            f'<text class="way{i}" y="5">{order[idx]}</text>'
+            for i, order in enumerate(numbers)
         )
         if not s.linked:
             out.append(
                 f'<path d="{line([G.nodes[s.node]["xy"], s.xy])}" stroke="#ab6529" stroke-dasharray="2 2"/>'
             )
         out.append(
-            f'<g transform="translate({xy(pin)})" class="pin"><title>{label} · {note}</title><circle r="12" fill="#b55225"/><text y="5">{i}</text></g>'
+            f'<g transform="translate({xy(pin)})" class="pin"><title>{label} · {note}</title><circle r="12" fill="#b55225"/>{pin_numbers}</g>'
         )
-    if not w.parking:
-        for p, a in zip(result.requested, [coords[0], coords[-1]]):
+    if result.offsets:
+        for p, a in zip(
+            result.requested[int(bool(w.parking)) :],
+            [coords[-1]] if w.parking else [coords[0], coords[-1]],
+        ):
             out.append(
                 f'<path d="{line([p, a])}" stroke="#555" stroke-dasharray="3 3"/><circle transform="translate({xy(p)})" r="4" fill="white" stroke="#192f27"/>'
             )
@@ -166,7 +247,7 @@ def map_svg(result, w):
             f'<g transform="translate({xy(p)})" class="pin"><circle r="15" fill="#153f34"/><text y="5">{s}</text></g>'
         )
     out.append("</g></svg>")
-    return "".join(out), "".join(items)
+    return "".join(out)
 
 
 def export(result, folder):
@@ -176,11 +257,35 @@ def export(result, folder):
     tabs = []
     panels = []
     for i, w in enumerate(result.walks, 1):
-        raw = gpx(result.area.G, w, f"{title} · Walk {i}")
-        fname = f"walk-{i}.gpx"
-        (folder / fname).write_bytes(raw)
-        data = base64.b64encode(raw).decode()
-        svg, stops = map_svg(result, w)
+        walks = [w]
+        if r.kind == "circular":
+            walks.append(reverse_loop(w))
+        visits = [arrivals(result.area.G, walk) for walk in walks]
+        svg = map_svg(result, w, visits)
+        directions = direction_picker(walks, visits)
+        charts = []
+        itineraries = []
+        for way, walk in enumerate(walks):
+            suffix = "-reverse" if way else ""
+            raw = gpx(
+                result.area.G,
+                walk,
+                f"{title} · Walk {i}" + (" · Reverse" if way else ""),
+            )
+            fname = f"walk-{i}{suffix}.gpx"
+            (folder / fname).write_bytes(raw)
+            data = base64.b64encode(raw).decode()
+            charts.append(f'<div class="way{way}">{chart(walk)}</div>')
+            items = []
+            for number, (km, idx) in enumerate(visits[way], 1):
+                label, note = stop_text(w.stops[idx])
+                items.append(
+                    f"<li><b>{number}</b><div>{label}<small>{km:.1f} km · {note}</small></div></li>"
+                )
+            text = "Download reverse GPX" if way else "Download GPX"
+            itineraries.append(
+                f'<div class="way{way}"><ol>{"".join(items) or "No mapped stops found."}</ol><a download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'
+            )
         tabs.append(
             f'<button onclick="showWalk({i - 1})">Walk {i} &nbsp; {w.km:.2f} km</button>'
         )
@@ -219,14 +324,14 @@ def export(result, folder):
             if w.grade is not None
             else ""
         )
-        panels.append(f'''<section><div><div class="canvas">{svg}<div class="controls"><button onclick="zoom(1.35)">+</button><button onclick="zoom(.74)">−</button><button onclick="resetMap()">Fit</button></div><div class="north">↑ N</div></div>
+        panels.append(f"""<section><div><div class="canvas">{svg}<div class="controls"><button aria-label="Zoom in" onclick="zoom(1.35)">+</button><button aria-label="Zoom out" onclick="zoom(.74)">−</button><button onclick="resetMap()">Fit</button></div><div class="north">↑ N</div></div>
+        <p class="road"><span></span>Mapped roads · {w.road_km:.2f} km total · longest stretch {w.longest_road_m:.0f} m</p>
         <p>{info}</p><small>Drag to pan · P parking · S start · F finish · numbers mark stops</small></div>
         <aside><div class="eyebrow">{w.difficulty} &nbsp; / &nbsp; {w.score:.0%} match</div>
         <div class="stats">{facts}</div><p>{" · ".join(w.reasons)}</p>
-        <h3>Elevation</h3>{chart(w)}<small>{detail}</small>
+        {directions}<h3>Elevation</h3>{"".join(charts)}<small>{detail}</small>
         <h3>Underfoot</h3><p>{surfaces}</p><small>{note}</small>
-        <h3>Along the way</h3><ol>{stops or "No mapped stops found."}</ol>
-        <a download="{fname}" href="data:application/gpx+xml;base64,{data}">Download GPX ↓</a></aside></section>''')
+        <h3>Along the way</h3>{"".join(itineraries)}</aside></section>""")
     template = Path(__file__).with_name("map.html").read_text()
     values = {
         "TITLE": escape(title),
