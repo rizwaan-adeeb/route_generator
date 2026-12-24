@@ -24,12 +24,22 @@ section.reverse .arrow{transform:rotate(180deg) scale(var(--symbol,1))}
 <footer>@@COUNT@@ candidate walks checked. Walking times exclude breaks. The map shows selected walking paths and land features. Terrain estimates can miss short steep sections. Nearby stops may be inaccessible. Check rights of way, restrictions, current conditions and parking before setting out.<br>© OpenStreetMap contributors (openstreetmap.org/copyright, ODbL) · @@DATE@@ via Geofabrik. Contains OS data © Crown copyright and database right 2026.</footer>
 <script>
 let svg,box;
+const embedded=window.parent!==window && location.href==='about:srcdoc';
+if(embedded && 'ResizeObserver' in window){
+  // Measure the content, not the viewport, so switching to a shorter walk can shrink the frame.
+  const reportSize=()=>{
+    const height=Math.ceil(document.body.getBoundingClientRect().height);
+    window.parent.postMessage({type:'walk-report-height',height},'*');
+  };
+  new ResizeObserver(reportSize).observe(document.body);
+}
 function chooseDirection(button,reverse){
   button.closest('section').classList.toggle('reverse',Boolean(reverse));
   button.parentElement.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===button));
 }
 function draw(){
   svg.setAttribute('viewBox',box.join(' '));
+  if(embedded)svg.style.touchAction=box[2]>=800?'pan-y':'none';
   svg.style.setProperty('--symbol',Math.min(1,1.5*box[2]/800));
 }
 function resetMap(){box=[0,0,800,630];draw()}

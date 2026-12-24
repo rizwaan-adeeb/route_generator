@@ -52,8 +52,13 @@ details .hint{margin-top:8px}
 details fieldset,.limits{margin-top:20px}
 progress{width:100%;accent-color:var(--green)}
 #results{padding:22px 0}
-iframe{width:100%;height:80vh;min-height:650px;border:1px solid var(--line);border-radius:14px;margin-top:18px;background:var(--paper)}
+iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;margin-top:18px;background:var(--paper)}
 @media(max-width:680px){main{padding:18px 5%}.grid{grid-template-columns:1fr;gap:13px}.row{gap:7px}.actions button[type=submit]{width:100%}.kicker{width:100%}.choices label{padding:9px 11px}header small{font-size:12px}}
+#plan>.actions{position:sticky;bottom:0;z-index:1;padding:12px 0 max(12px,env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--line)}
+#inputs :is(input,select,summary,button){scroll-margin-bottom:105px}
+#submit:disabled{background:#486e5d}
+@media(max-width:680px){#plan>.actions{gap:5px;padding-top:8px}#plan>.actions small{font-size:12px}}
+@media(max-height:400px){#plan>.actions small{display:none}#plan>.actions{padding:5px 0}}
 </style></head>
 <body><main>
 <header><span class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#18593e"/><path d="M5 23L13 9L18 18L22 12L28 23" fill="none" stroke="#ecf7df" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="7" r="2.4" fill="#efb56c"/></svg>AI Router</span><small>Oxfordshire · Offline</small></header>
@@ -100,6 +105,14 @@ iframe{width:100%;height:80vh;min-height:650px;border:1px solid var(--line);bord
 </main><script>
 const $=selector=>document.querySelector(selector), form=$('#plan'), fields=form.elements;
 const results=$('#results'), message=$('#message'), frame=$('iframe');
+// A sandboxed srcdoc has an opaque origin. Accept only our current report.
+window.addEventListener('message',event=>{
+  if(results.hidden || event.source!==frame.contentWindow || event.origin!=='null')return;
+  const {type,height}=event.data||{};
+  if(type==='walk-report-height' && Number.isInteger(height) && height>=200 && height<=30000){
+    frame.style.height=(height+2)+'px';
+  }
+});
 function choices(group,labels,checked=[]){
   for (const [key,text] of Object.entries(labels)){
     const label=document.createElement('label'), box=document.createElement('input');
@@ -128,7 +141,7 @@ function sync(){
   $('#distanceHint').textContent=open?'Leave blank to favour shorter walks.':'Total distance including the return.';
 }
 function clearResult(){
-  results.hidden=true;frame.removeAttribute('srcdoc');message.textContent='';
+  results.hidden=true;frame.removeAttribute('srcdoc');frame.style.height='';message.textContent='';
   if($('#save').hasAttribute('href')){URL.revokeObjectURL($('#save').href);$('#save').removeAttribute('href')}
 }
 function preset(kind){
@@ -145,7 +158,12 @@ fields.kind.onchange=()=>{
   sync();
 };
 form.addEventListener('invalid',e=>{if(e.target.closest('details'))$('details').open=true},true);
-$('#edit').onclick=()=>{clearResult();form.hidden=false;fields.start.focus()};
+$('#edit').onclick=()=>{clearResult();form.hidden=false;fields.start.focus();window.scrollTo(0,0)};
+$('#inputs').addEventListener('focusin',event=>{
+  if(event.target.getBoundingClientRect().bottom>$('#plan>.actions').getBoundingClientRect().top){
+    event.target.scrollIntoView({block:'center'});
+  }
+});
 form.onsubmit=async event=>{
   event.preventDefault();if($('#inputs').disabled)return;
   clearResult();const body=new URLSearchParams(new FormData(form));
@@ -154,6 +172,7 @@ form.onsubmit=async event=>{
     for(let i=1;i<amount;i++)body.append('require',box.value);
   }
   $('#inputs').disabled=$('#submit').disabled=true;
+  $('#submit').textContent='Finding walks…';
   $('progress').hidden=false;message.dataset.error='false';
   message.textContent='Checking paths, climbs and stops. Longer walks and city searches can take a minute or more.';
   try{
@@ -179,7 +198,10 @@ form.onsubmit=async event=>{
     message.dataset.error='true';
     message.textContent=error instanceof TypeError?'The planner is offline. Reopen the launcher and try again.':error.message;
     message.scrollIntoView({block:'nearest'});
-  }finally{$('#inputs').disabled=$('#submit').disabled=false;$('progress').hidden=true}
+  }finally{
+    $('#inputs').disabled=$('#submit').disabled=false;
+    $('#submit').textContent='Find walks →';$('progress').hidden=true;
+  }
 };
 sync();
 </script></body></html>
