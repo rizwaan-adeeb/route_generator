@@ -1,42 +1,95 @@
 """Fetch public source files and build a queryable county index once."""
-from pathlib import Path
+
 import json
 import sqlite3
 import zipfile
+from pathlib import Path
+
 import requests
 
 PBF = "https://download.geofabrik.de/europe/united-kingdom/england/oxfordshire-latest.osm.pbf"
 TERRAIN = "https://api.os.uk/downloads/v1/products/Terrain50/downloads"
-KEYS = {"amenity", "tourism", "leisure", "natural", "landuse", "waterway", "historic",
-        "place", "addr:postcode", "barrier", "highway", "railway", "shop", "public_transport"}
-KEEP = KEYS | {"name", "access", "foot", "foot:conditional", "access:conditional", "locked",
-               "surface", "tracktype", "smoothness", "bridge", "tunnel", "sidewalk", "area",
-               "designation", "fee", "opening_hours", "addr:street", "addr:housenumber",
-               "wheelchair", "dog", "oneway:foot", "ford", "crossing", "footway", "sac_scale",
-               "informal", "parking", "capacity", "operator", "bench", "bicycle", "covered"}
+KEYS = {
+    "amenity",
+    "tourism",
+    "leisure",
+    "natural",
+    "landuse",
+    "waterway",
+    "historic",
+    "place",
+    "addr:postcode",
+    "barrier",
+    "highway",
+    "railway",
+    "shop",
+    "public_transport",
+}
+KEEP = KEYS | {
+    "name",
+    "access",
+    "foot",
+    "foot:conditional",
+    "access:conditional",
+    "locked",
+    "surface",
+    "tracktype",
+    "smoothness",
+    "bridge",
+    "tunnel",
+    "sidewalk",
+    "area",
+    "designation",
+    "fee",
+    "opening_hours",
+    "addr:street",
+    "addr:housenumber",
+    "wheelchair",
+    "dog",
+    "oneway:foot",
+    "ford",
+    "crossing",
+    "footway",
+    "sac_scale",
+    "informal",
+    "parking",
+    "capacity",
+    "operator",
+    "bench",
+    "bicycle",
+    "covered",
+}
+
 
 def fetch(folder):
     folder = Path(folder)
     folder.mkdir(exist_ok=True, parents=True)
-    for dest, url in [('oxfordshire.osm.pbf', PBF), ('terrain.zip', TERRAIN)]:
+    for dest, url in [("oxfordshire.osm.pbf", PBF), ("terrain.zip", TERRAIN)]:
         file = folder / dest
         if file.exists():
             continue
         if url == TERRAIN:
             listing = requests.get(url, timeout=30)
             listing.raise_for_status()
-            url = next(i['url'] for i in listing.json() if i['format'].startswith('ASCII Grid'))
-        tmp = file.with_suffix('.part')
-        with requests.get(url, stream=True, timeout=120) as response, tmp.open('wb') as out:
+            url = next(
+                i["url"] for i in listing.json() if i["format"].startswith("ASCII Grid")
+            )
+        tmp = file.with_suffix(".part")
+        with (
+            requests.get(url, stream=True, timeout=120) as response,
+            tmp.open("wb") as out,
+        ):
             response.raise_for_status()
-            for chunk in response.iter_content(1024*1024):
+            for chunk in response.iter_content(1024 * 1024):
                 out.write(chunk)
-        if dest.endswith('.zip') and not zipfile.is_zipfile(tmp):
-            raise ValueError('Invalid terrain archive')
+        if dest.endswith(".zip") and not zipfile.is_zipfile(tmp):
+            raise ValueError("Invalid terrain archive")
         tmp.replace(file)
+
 
 def index(folder):
     import osmium as osm
+
     folder = Path(folder)
     src = str(folder / "oxfordshire.osm.pbf")
     tmp = folder / "index.tmp"
@@ -48,54 +101,99 @@ def index(folder):
         CREATE TABLE features(id INTEGER, x REAL, y REAL, east REAL, north REAL,
                               label TEXT, postcode TEXT, tags TEXT, coords TEXT);
     """)
-    nodes = osm.FileProcessor(src, osm.osm.NODE).with_filter(osm.filter.KeyFilter(*KEYS))
-    db.execute("INSERT INTO metadata VALUES (?)", (nodes.header.get('osmosis_replication_timestamp'),))
+    nodes = osm.FileProcessor(src, osm.osm.NODE).with_filter(
+        osm.filter.KeyFilter(*KEYS)
+    )
+    db.execute(
+        "INSERT INTO metadata VALUES (?)",
+        (nodes.header.get("osmosis_replication_timestamp"),),
+    )
+
     def add(obj, coords):
-        tags = {t.k:t.v for t in obj.tags if t.k in KEEP}
-        xs, ys = zip(*[(x,y) for _,x,y in coords])
-        label = tags.get('name') or ' '.join(tags.get(k,'') for k in ('addr:housenumber','addr:street')).strip()
-        db.execute("INSERT INTO features VALUES (?,?,?,?,?,?,?,?,?)",
-            (obj.id if obj.is_node() else -obj.id, min(xs), min(ys), max(xs), max(ys),
-             label, tags.get('addr:postcode','').upper().replace(' ',''), json.dumps(tags), json.dumps(coords)))
+        tags = {t.k: t.v for t in obj.tags if t.k in KEEP}
+        xs, ys = zip(*[(x, y) for _, x, y in coords])
+        label = (
+            tags.get("name")
+            or " ".join(
+                tags.get(k, "") for k in ("addr:housenumber", "addr:street")
+            ).strip()
+        )
+        db.execute(
+            "INSERT INTO features VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                obj.id if obj.is_node() else -obj.id,
+                min(xs),
+                min(ys),
+                max(xs),
+                max(ys),
+                label,
+                tags.get("addr:postcode", "").upper().replace(" ", ""),
+                json.dumps(tags),
+                json.dumps(coords),
+            ),
+        )
+
     for n in nodes:
         if n.location.valid():
-            add(n, [(n.id,n.lon,n.lat)])
-    ways = (osm.FileProcessor(src, osm.osm.NODE | osm.osm.WAY).with_locations()
-            .with_filter(osm.filter.EntityFilter(osm.osm.WAY)).with_filter(osm.filter.KeyFilter(*KEYS)))
+            add(n, [(n.id, n.lon, n.lat)])
+    ways = (
+        osm.FileProcessor(src, osm.osm.NODE | osm.osm.WAY)
+        .with_locations()
+        .with_filter(osm.filter.EntityFilter(osm.osm.WAY))
+        .with_filter(osm.filter.KeyFilter(*KEYS))
+    )
     for w in ways:
         if len(w.nodes) >= 2 and all(n.location.valid() for n in w.nodes):
-            add(w, [(n.ref,n.lon,n.lat) for n in w.nodes])
-    db.executescript('CREATE INDEX label_idx ON features(label COLLATE NOCASE);'
-                     'CREATE INDEX postcode_idx ON features(postcode); CREATE INDEX x_idx ON features(x);')
+            add(w, [(n.ref, n.lon, n.lat) for n in w.nodes])
+    db.executescript(
+        "CREATE INDEX label_idx ON features(label COLLATE NOCASE);"
+        "CREATE INDEX postcode_idx ON features(postcode); CREATE INDEX x_idx ON features(x);"
+    )
     db.commit()
     db.close()
-    tmp.replace(folder / 'county.sqlite')
+    tmp.replace(folder / "county.sqlite")
+
 
 def connect(folder):
-    path = Path(folder) / 'county.sqlite'
+    path = Path(folder) / "county.sqlite"
     if not path.exists():
         raise FileNotFoundError("Run 'python -m ai_router prepare' first")
-    return sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)
+    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+
 
 def locate(db, value):
     """Return lon,lat. Public coordinate inputs are lat,lon."""
-    if isinstance(value,str) and ',' in value:
+    if isinstance(value, str) and "," in value:
         try:
-            value = tuple(map(float,value.split(',')))
+            value = tuple(map(float, value.split(",")))
         except ValueError:
             pass
-    if isinstance(value,str):
-        rows = db.execute("""SELECT (x+east)/2,(y+north)/2,tags FROM features
+    if isinstance(value, str):
+        rows = (
+            db.execute(
+                """SELECT (x+east)/2,(y+north)/2,tags FROM features
                             WHERE label=? COLLATE NOCASE OR postcode=?""",
-                          (value.strip(),value.upper().replace(' ',''))).fetchall() if value.strip() else []
-        places = [r for r in rows if json.loads(r[2]).get('place') in ('city','town','village','hamlet','suburb')]
+                (value.strip(), value.upper().replace(" ", "")),
+            ).fetchall()
+            if value.strip()
+            else []
+        )
+        places = [
+            r
+            for r in rows
+            if json.loads(r[2]).get("place")
+            in ("city", "town", "village", "hamlet", "suburb")
+        ]
         rows = places or rows
         if not rows:
             raise ValueError(f"No local match for {value!r}. Use latitude,longitude.")
-        if max(r[0] for r in rows)-min(r[0] for r in rows) > .015 or max(r[1] for r in rows)-min(r[1] for r in rows) > .01:
+        if (
+            max(r[0] for r in rows) - min(r[0] for r in rows) > 0.015
+            or max(r[1] for r in rows) - min(r[1] for r in rows) > 0.01
+        ):
             raise ValueError(f"Ambiguous location {value!r}. Use latitude,longitude.")
-        return tuple(sum(r[i] for r in rows)/len(rows) for i in (0,1))
-    lat,lon = value
+        return tuple(sum(r[i] for r in rows) / len(rows) for i in (0, 1))
+    lat, lon = value
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        raise ValueError('Invalid latitude,longitude')
-    return lon,lat
+        raise ValueError("Invalid latitude,longitude")
+    return lon, lat

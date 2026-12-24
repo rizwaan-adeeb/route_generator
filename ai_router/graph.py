@@ -1,55 +1,143 @@
 """Build a bounded pedestrian graph. All distances use British National Grid metres."""
-from dataclasses import dataclass
+
 import json
-from itertools import pairwise
 import math
+from dataclasses import dataclass
+from itertools import pairwise
+
 import networkx as nx
 import numpy as np
+import shapely as sh
 from pyproj import Transformer
 from scipy.spatial import cKDTree
-import shapely as sh
 
 project = Transformer.from_crs(4326, 27700, always_xy=True).transform
 unproject = Transformer.from_crs(27700, 4326, always_xy=True).transform
-PATHS = {'path','footway','bridleway','pedestrian','steps','track','corridor'}
-ROADS = {'residential','living_street','unclassified','service','tertiary','tertiary_link',
-         'secondary','primary','secondary_link','primary_link','road'}
-PAVED = {'paved','asphalt','paving_stones','concrete','concrete:plates','sett','cobblestone','metal','wood'}
-SOFT = {'mud','ground','earth','dirt','grass','sand','soil'}
-BARRIERS = {'wall','fence','hedge','block','retaining_wall','ditch','chain','yes','jersey_barrier'}
-STILES = {'stile','kissing_gate','turnstile'}
-AMENITIES = {'parking','bench','drinking_water','toilets','cafe','pub','restaurant','shelter','fast_food'}
-POIS = AMENITIES | {'viewpoint','picnic_site','historic','waterfall','attraction','station','bus_stop','shop'}
-ALLOWED = {'yes','designated','permissive','official'}
-DENY = {'no','private','customers','permit','destination','agricultural','forestry','use_sidepath','delivery'}
+PATHS = {"path", "footway", "bridleway", "pedestrian", "steps", "track", "corridor"}
+ROADS = {
+    "residential",
+    "living_street",
+    "unclassified",
+    "service",
+    "tertiary",
+    "tertiary_link",
+    "secondary",
+    "primary",
+    "secondary_link",
+    "primary_link",
+    "road",
+}
+PAVED = {
+    "paved",
+    "asphalt",
+    "paving_stones",
+    "concrete",
+    "concrete:plates",
+    "sett",
+    "cobblestone",
+    "metal",
+    "wood",
+}
+SOFT = {"mud", "ground", "earth", "dirt", "grass", "sand", "soil"}
+BARRIERS = {
+    "wall",
+    "fence",
+    "hedge",
+    "block",
+    "retaining_wall",
+    "ditch",
+    "chain",
+    "yes",
+    "jersey_barrier",
+}
+STILES = {"stile", "kissing_gate", "turnstile"}
+AMENITIES = {
+    "parking",
+    "bench",
+    "drinking_water",
+    "toilets",
+    "cafe",
+    "pub",
+    "restaurant",
+    "shelter",
+    "fast_food",
+}
+POIS = AMENITIES | {
+    "viewpoint",
+    "picnic_site",
+    "historic",
+    "waterfall",
+    "attraction",
+    "station",
+    "bus_stop",
+    "shop",
+}
+ALLOWED = {"yes", "designated", "permissive", "official"}
+DENY = {
+    "no",
+    "private",
+    "customers",
+    "permit",
+    "destination",
+    "agricultural",
+    "forestry",
+    "use_sidepath",
+    "delivery",
+}
+
 
 def blocked(t):
-    foot = t.get('foot')
-    return (foot in DENY or (foot not in ALLOWED and t.get('access') in DENY)
-            or t.get('locked')=='yes' or t.get('foot:conditional') or t.get('access:conditional')
-            or t.get('crossing')=='no' or t.get('ford') not in (None,'no')
-            or t.get('highway')=='ford' or (t.get('barrier') in BARRIERS and foot not in ALLOWED))
+    foot = t.get("foot")
+    return (
+        foot in DENY
+        or (foot not in ALLOWED and t.get("access") in DENY)
+        or t.get("locked") == "yes"
+        or t.get("foot:conditional")
+        or t.get("access:conditional")
+        or t.get("crossing") == "no"
+        or t.get("ford") not in (None, "no")
+        or t.get("highway") == "ford"
+        or (
+            BARRIERS.intersection(t.get("barrier", "").split(";"))
+            and foot not in ALLOWED
+        )
+    )
+
 
 def walkable(t):
-    h = t.get('highway')
-    if blocked(t) or t.get('area')=='yes' or t.get('oneway:foot','no') not in ('no','0','false'):
+    h = t.get("highway")
+    if (
+        blocked(t)
+        or t.get("area") == "yes"
+        or t.get("oneway:foot", "no") not in ("no", "0", "false")
+    ):
         return False
-    if h in ('cycleway','trunk','trunk_link'):
-        return t.get('foot') in ALLOWED
-    if h in ('primary','secondary','primary_link','secondary_link') and t.get('foot') not in ALLOWED:
-        return t.get('sidewalk') in ('yes','both','left','right')
+    if h in ("cycleway", "trunk", "trunk_link"):
+        return t.get("foot") in ALLOWED
+    if (
+        h in ("primary", "secondary", "primary_link", "secondary_link")
+        and t.get("foot") not in ALLOWED
+    ):
+        return t.get("sidewalk") in ("yes", "both", "left", "right")
     return h in PATHS | ROADS
 
+
 def category(t):
-    if t.get('amenity') in AMENITIES:
-        return t['amenity']
-    if t.get('tourism') in ('viewpoint','picnic_site','attraction'):
-        return t['tourism']
-    if t.get('historic'): return 'historic'
-    if t.get('waterway')=='waterfall': return 'waterfall'
-    if t.get('railway') in ('station','halt'): return 'station'
-    if t.get('highway')=='bus_stop': return 'bus_stop'
-    if t.get('shop') in ('convenience','supermarket','bakery'): return 'shop'
+    if t.get("amenity") in AMENITIES:
+        return t["amenity"]
+    if t.get("tourism") in ("viewpoint", "picnic_site", "attraction"):
+        return t["tourism"]
+    if t.get("historic"):
+        return "historic"
+    if t.get("waterway") == "waterfall":
+        return "waterfall"
+    if t.get("railway") in ("station", "halt"):
+        return "station"
+    if t.get("highway") == "bus_stop":
+        return "bus_stop"
+    if t.get("shop") in ("convenience", "supermarket", "bakery"):
+        return "shop"
+
 
 @dataclass
 class Stop:
@@ -61,116 +149,212 @@ class Stop:
     linked: bool
     tags: dict
 
+
 def terrain_kind(t):
-    if t.get('landuse')=='forest' or t.get('natural')=='wood': return 'woodland'
-    if t.get('natural')=='water' or t.get('waterway') in ('canal','river','stream','riverbank'): return 'water'
-    if t.get('landuse') in ('farmland','farmyard','meadow','orchard','pasture') or t.get('natural') in ('heath','grassland'):
-        return 'countryside'
-    if t.get('landuse') in ('residential','commercial','retail','industrial'): return 'urban'
+    if t.get("landuse") == "forest" or t.get("natural") == "wood":
+        return "woodland"
+    if t.get("natural") == "water" or t.get("waterway") in (
+        "canal",
+        "river",
+        "stream",
+        "riverbank",
+    ):
+        return "water"
+    if t.get("landuse") in (
+        "farmland",
+        "farmyard",
+        "meadow",
+        "orchard",
+        "pasture",
+    ) or t.get("natural") in ("heath", "grassland"):
+        return "countryside"
+    if t.get("landuse") in ("residential", "commercial", "retail", "industrial"):
+        return "urban"
+
 
 class Area:
     def __init__(self, db, centre, radius, avoid=()):
         self.centre = centre
         self.radius = radius
-        self.stamp = db.execute('SELECT stamp FROM metadata').fetchone()[0]
-        x,y = centre
-        corners = [unproject(x+i*radius,y+j*radius) for i in (-1,1) for j in (-1,1)]
-        west,south = np.min(corners,axis=0)
-        east,north = np.max(corners,axis=0)
-        rows = db.execute('SELECT id,tags,coords FROM features WHERE x<=? AND east>=? AND y<=? AND north>=?',
-                          tuple(map(float,(east,west,north,south))))
+        self.stamp = db.execute("SELECT stamp FROM metadata").fetchone()[0]
+        x, y = centre
+        corners = [
+            unproject(x + i * radius, y + j * radius) for i in (-1, 1) for j in (-1, 1)
+        ]
+        west, south = np.min(corners, axis=0)
+        east, north = np.max(corners, axis=0)
+        rows = db.execute(
+            "SELECT id,tags,coords FROM features WHERE x<=? AND east>=? AND y<=? AND north>=?",
+            tuple(map(float, (east, west, north, south))),
+        )
         self.G = G = nx.Graph()
-        self.land = {'woodland':[], 'water':[], 'urban':[], 'countryside':[]}
+        self.land = {"woodland": [], "water": [], "urban": [], "countryside": []}
         self.labels = []
         pending = []
         banned = set()
         self.barriers = {}
-        for ident,raw,coords in rows:
+        for ident, raw, coords in rows:
             t = json.loads(raw)
-            if ident>0:
-                if blocked(t) or ('stiles' in avoid and t.get('barrier') in STILES):
+            if ident > 0:
+                if blocked(t) or (
+                    "stiles" in avoid
+                    and STILES.intersection(t.get("barrier", "").split(";"))
+                ):
                     banned.add(ident)
-                if t.get('barrier'): self.barriers[ident]=t['barrier']
-            h = t.get('highway')
+                if t.get("barrier"):
+                    self.barriers[ident] = t["barrier"]
+            h = t.get("highway")
             poi = category(t)
             land = terrain_kind(t)
-            walk = ident<0 and walkable(t)
-            place = t.get('place') in ('hamlet','town','village','suburb','city','locality')
-            if not (walk or land or poi or place): continue
-            points = json.loads(coords)
-            ids,lons,lats = zip(*points)
-            px,py = project(lons,lats)
-            xy = list(zip(px,py))
-            if place and t.get('name'): self.labels.append((t['name'],xy[0]))
-            if land and len(xy)>=2:
-                shape = sh.Polygon(xy) if len(xy)>3 and ids[0]==ids[-1] else sh.LineString(xy)
-                if shape.is_valid and (shape.area or land=='water'): self.land[land].append(shape)
-            if poi and not blocked(t):
-                pending.append((poi,t,ids,xy))
-            if not walk: continue
-            surface = t.get('surface','unknown')
-            if (('steps' in avoid and h=='steps') or ('roads' in avoid and h in ROADS)
-                or ('soft' in avoid and surface in SOFT) or ('unpaved' in avoid and surface not in PAVED)
-                or ('dogs_restricted' in avoid and t.get('dog') in ('no','private'))):
+            walk = ident < 0 and walkable(t)
+            place = t.get("place") in (
+                "hamlet",
+                "town",
+                "village",
+                "suburb",
+                "city",
+                "locality",
+            )
+            if not (walk or land or poi or place):
                 continue
-            for i,(u,v) in enumerate(pairwise(ids)):
-                a,b = xy[i:i+2]
-                length = math.dist(a,b)
-                if not length or max(abs(a[0]-x),abs(a[1]-y),abs(b[0]-x),abs(b[1]-y))>radius: continue
-                for j in (i,i+1):
+            points = json.loads(coords)
+            ids, lons, lats = zip(*points)
+            px, py = project(lons, lats)
+            xy = list(zip(px, py))
+            if place and t.get("name"):
+                self.labels.append((t["name"], xy[0]))
+            if land and len(xy) >= 2:
+                shape = (
+                    sh.Polygon(xy)
+                    if len(xy) > 3 and ids[0] == ids[-1]
+                    else sh.LineString(xy)
+                )
+                if shape.is_valid and (shape.area or land == "water"):
+                    self.land[land].append(shape)
+            if (
+                poi
+                and not blocked(t)
+                and (poi != "parking" or t.get("access") not in DENY)
+            ):
+                pending.append((poi, t, ids, xy))
+            if not walk:
+                continue
+            surface = t.get("surface", "unknown")
+            if (
+                ("steps" in avoid and h == "steps")
+                or ("roads" in avoid and h in ROADS)
+                or ("soft" in avoid and surface in SOFT)
+                or ("unpaved" in avoid and surface not in PAVED)
+                or ("dogs_restricted" in avoid and t.get("dog") in ("no", "private"))
+            ):
+                continue
+            for i, (u, v) in enumerate(pairwise(ids)):
+                a, b = xy[i : i + 2]
+                length = math.dist(a, b)
+                if (
+                    not length
+                    or max(abs(a[0] - x), abs(a[1] - y), abs(b[0] - x), abs(b[1] - y))
+                    > radius
+                ):
+                    continue
+                for j in (i, i + 1):
                     if ids[j] not in G:
-                        G.add_node(ids[j],x=lons[j],y=lats[j],xy=xy[j])
-                if G.has_edge(u,v) and G[u][v]['highway'] in PATHS: continue
-                G.add_edge(u,v,length=length, highway=h,surface=surface,name=t.get('name',''),
-                           way=-ident, bridge=t.get('bridge','no')!='no',tunnel=t.get('tunnel','no')!='no')
+                        G.add_node(ids[j], x=lons[j], y=lats[j], xy=xy[j])
+                if G.has_edge(u, v) and G[u][v]["highway"] in PATHS:
+                    continue
+                G.add_edge(
+                    u,
+                    v,
+                    length=length,
+                    highway=h,
+                    surface=surface,
+                    name=t.get("name", ""),
+                    way=-ident,
+                    bridge=t.get("bridge", "no") != "no",
+                    tunnel=t.get("tunnel", "no") != "no",
+                )
         G.remove_nodes_from(banned)
         G.remove_nodes_from(list(nx.isolates(G)))
-        if not G: raise ValueError('No usable paths in the local map. Check coverage or filters.')
+        if not G:
+            raise ValueError(
+                "No usable paths in the local map. Check coverage or filters."
+            )
         self.nodes = list(G)
-        self.tree = cKDTree([G.nodes[n]['xy'] for n in self.nodes])
+        self.tree = cKDTree([G.nodes[n]["xy"] for n in self.nodes])
         self.stops = []
-        for kind,t,ids,xy in pending:
+        for kind, t, ids, xy in pending:
             # Only shared nodes or paths inside a mapped area count as verified graph connections.
             linked = [n for n in ids if n in G]
             centre = xy[0]
-            if len(ids)>3 and ids[0]==ids[-1]:
+            if len(ids) > 3 and ids[0] == ids[-1]:
                 poly = sh.Polygon(xy)
-                if not poly.is_valid: continue
+                if not poly.is_valid:
+                    continue
                 centre = tuple(poly.representative_point().coords[0])
                 if not linked:
-                    radius_m = max(math.dist(centre,p) for p in xy)
-                    linked = [self.nodes[i] for i in self.tree.query_ball_point(centre,radius_m)
-                              if poly.covers(sh.Point(self.tree.data[i]))]
+                    radius_m = max(math.dist(centre, p) for p in xy)
+                    linked = [
+                        self.nodes[i]
+                        for i in self.tree.query_ball_point(centre, radius_m)
+                        if poly.covers(sh.Point(self.tree.data[i]))
+                        and any(
+                            not e["bridge"] and not e["tunnel"]
+                            for e in G[self.nodes[i]].values()
+                        )
+                    ]
             if linked:
-                n = min(linked,key=lambda n: math.dist(centre,G.nodes[n]['xy']))
-                offset = 0.
+                n = min(linked, key=lambda n: math.dist(centre, G.nodes[n]["xy"]))
+                offset = 0.0
             else:
-                offset,i = self.tree.query(centre)
+                offset, i = self.tree.query(centre)
                 n = self.nodes[i]
             if offset <= 80:
-                self.stops.append(Stop(kind,t.get('name',kind.replace('_',' ').title()),centre,n,offset,bool(linked),t))
+                self.stops.append(
+                    Stop(
+                        kind,
+                        t.get("name", kind.replace("_", " ").title()),
+                        centre,
+                        n,
+                        offset,
+                        bool(linked),
+                        t,
+                    )
+                )
 
-    def snap(self,xy,threshold=100):
-        dist,i = self.tree.query(xy)
-        if dist>threshold: raise ValueError(f'Nearest path node is {dist:.0f} m away (limit {threshold} m).')
-        return self.nodes[i],float(dist)
+    def snap(self, xy, threshold=100):
+        dist, i = self.tree.query(xy)
+        if dist > threshold:
+            raise ValueError(
+                f"Nearest path node is {dist:.0f} m away (limit {threshold} m)."
+            )
+        return self.nodes[i], float(dist)
 
     def surroundings(self, paths):
         # Sample only the edges used by candidates. Split long segments into <=25 m pieces.
         edges = {tuple(sorted(edge)) for p in paths for edge in pairwise(p)}
-        if not edges: return
+        if not edges:
+            return
         samples = []
         counts = []
-        for u,v in edges:
-            a,b = self.G.nodes[u]['xy'], self.G.nodes[v]['xy']
-            k = math.ceil(self.G[u][v]['length']/25)
+        for u, v in edges:
+            a, b = self.G.nodes[u]["xy"], self.G.nodes[v]["xy"]
+            k = math.ceil(self.G[u][v]["length"] / 25)
             counts.append(k)
-            samples.extend((a[0]+(b[0]-a[0])*(j+.5)/k,a[1]+(b[1]-a[1])*(j+.5)/k) for j in range(k))
+            samples.extend(
+                (
+                    a[0] + (b[0] - a[0]) * (j + 0.5) / k,
+                    a[1] + (b[1] - a[1]) * (j + 0.5) / k,
+                )
+                for j in range(k)
+            )
         points = sh.points(samples)
-        for name,shapes in self.land.items():
+        for name, shapes in self.land.items():
             hit = np.zeros(len(samples))
             if shapes:
-                i,_ = sh.STRtree(shapes).query(points,predicate='dwithin',distance=50 if name=='water' else 10)
-                hit[i]=1
-            fractions = np.add.reduceat(hit,np.cumsum([0]+counts[:-1]))/counts
-            for edge,f in zip(edges,fractions): self.G.edges[edge][name]=float(f)
+                i, _ = sh.STRtree(shapes).query(
+                    points, predicate="dwithin", distance=50 if name == "water" else 10
+                )
+                hit[i] = 1
+            fractions = np.add.reduceat(hit, np.cumsum([0] + counts[:-1])) / counts
+            for edge, f in zip(edges, fractions):
+                self.G.edges[edge][name] = float(f)

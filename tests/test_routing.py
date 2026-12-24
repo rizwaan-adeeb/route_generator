@@ -17,7 +17,7 @@ class RoutingTests(unittest.TestCase):
     def test_overlap_is_distance_weighted_and_direction_independent(self):
         g = graph((0, 1, 10), (1, 2, 30), (2, 0, 20))
         self.assertAlmostEqual(overlap(g, [0, 1, 2, 0, 1]), 10 / 70)
-        self.assertEqual(overlap(g, [0, 1, 2, 1, 0]), .5)
+        self.assertEqual(overlap(g, [0, 1, 2, 1, 0]), 0.5)
         self.assertEqual(overlap(g, [0]), 0)
 
     def test_shared_approach_and_reverse_deduplication(self):
@@ -25,7 +25,9 @@ class RoutingTests(unittest.TestCase):
         paths = generate(g, 0, "circular", 170)
         self.assertIn([0, 1, 2, 3, 1, 0], paths)
         self.assertAlmostEqual(overlap(g, paths[0]), 10 / 170)
-        self.assertEqual(len(paths), len({min(tuple(p), tuple(reversed(p))) for p in paths}))
+        self.assertEqual(
+            len(paths), len({min(tuple(p), tuple(reversed(p))) for p in paths})
+        )
 
     def test_poi_detour_to_dead_end_counted_in_loop(self):
         g = graph((0, 1, 70), (1, 2, 70), (2, 0, 70), (0, 3, 20))
@@ -37,7 +39,9 @@ class RoutingTests(unittest.TestCase):
     def test_tree_only_supports_out_and_back(self):
         g = graph((0, 1, 100), (1, 2, 50), (2, 3, 100))
         self.assertEqual(generate(g, 0, "circular", 500), [])
-        self.assertEqual(generate(g, 0, "out-and-back", 300, limit=1), [[0, 1, 2, 1, 0]])
+        self.assertEqual(
+            generate(g, 0, "out-and-back", 300, limit=1), [[0, 1, 2, 1, 0]]
+        )
 
     def test_poi_can_extend_outward_walk_beyond_shortest_tree(self):
         g = graph((0, 1, 50), (1, 2, 60), (0, 2, 80), (2, 3, 100))
@@ -60,10 +64,11 @@ class RoutingTests(unittest.TestCase):
         self.assertTrue(generate(g, 0, "out-and-back", 100, via=[3]))
 
     def test_deterministic_and_bounded(self):
-        g = graph(*[(u, u + 1, 10) for u in range(50)],
-                  *[(u, u + 5, 10) for u in range(45)])
+        g = graph(
+            *[(u, u + 1, 10) for u in range(50)], *[(u, u + 5, 10) for u in range(45)]
+        )
         for mode in ("circular", "out-and-back", "point-to-point"):
-            kwargs = dict(limit=4, seed=5, end=15, via=[6, 8])
+            kwargs = {"limit": 4, "seed": 5, "end": 15, "via": [6, 8]}
             paths = generate(g, 0, mode, 120, **kwargs)
             self.assertEqual(paths, generate(g, 0, mode, 120, **kwargs))
             self.assertEqual(len(paths), 4)
@@ -77,9 +82,13 @@ class RoutingTests(unittest.TestCase):
 
     def test_invalid_requests(self):
         g = graph((0, 1, 100))
-        for mode, target in (("circular", None), ("out-and-back", -1),
-                             ("circular", float("nan")), ("point-to-point", None),
-                             ("driving", 1)):
+        for mode, target in (
+            ("circular", None),
+            ("out-and-back", -1),
+            ("circular", float("nan")),
+            ("point-to-point", None),
+            ("driving", 1),
+        ):
             with self.assertRaises(ValueError):
                 generate(g, 0, mode, target)
 

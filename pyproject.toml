@@ -17,3 +17,6 @@ demo = ["jupyterlab>=4"]
 walk = "ai_router.cli:main"
 [tool.setuptools]
 packages = ["ai_router"]
+
+[tool.setuptools.package-data]
+ai_router = ["map.html"]

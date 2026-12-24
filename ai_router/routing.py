@@ -3,6 +3,7 @@
 This is a bounded search, not an exhaustive enumeration. Hard constraints and
 final ranking belong to the caller. Nothing here modifies the input graph.
 """
+
 from heapq import heappop, heappush, nsmallest
 from itertools import pairwise, zip_longest
 from math import atan2, cos, isfinite, pi, radians
@@ -112,8 +113,12 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
         for length, u, v in options:
             if u not in sectors:
                 node = G.nodes[u]
-                angle = atan2(node["y"] - origin["y"], (node["x"] - origin["x"]) * x_scale)
-                sectors[u] = int((angle / (2 * pi) + 1 + offset) * len(groups)) % len(groups)
+                angle = atan2(
+                    node["y"] - origin["y"], (node["x"] - origin["x"]) * x_scale
+                )
+                sectors[u] = int((angle / (2 * pi) + 1 + offset) * len(groups)) % len(
+                    groups
+                )
             groups[sectors[u]].append((abs(length - goal), rng.random(), u, v))
         groups = [nsmallest(count, group) for group in groups]
         groups.sort(key=lambda group: group[0] if group else (float("inf"),))
@@ -159,7 +164,8 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
     if circular:
         crossings = (
             (d[u] + data["length"] + d[v], u, v)
-            for u in d for v, data in G[u].items()
+            for u in d
+            for v, data in G[u].items()
             if u < v and v in d and parent[u] != v and parent[v] != u
         )
         for u, v in sample(crossings, target, limit * 2):
@@ -170,8 +176,12 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
         shortest_edges = set(pairwise(direct))
         joins = (
             (d[u] + data["length"] + destination[v], u, v)
-            for u in d for v, data in G[u].items()
-            if u != end and v != start and parent[u] != v and to_end[v] != u
+            for u in d
+            for v, data in G[u].items()
+            if u != end
+            and v != start
+            and parent[u] != v
+            and to_end[v] != u
             and (u, v) not in shortest_edges
         )
         for u, v in sample(joins, target, limit * 2):
@@ -185,8 +195,9 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
 
     reachable = sorted(u for u in pois if u in d)
     if not circular:
-        for u, _ in sample(((d[u] + destination[u], u, u) for u in reachable),
-                           target, limit):
+        for u, _ in sample(
+            ((d[u] + destination[u], u, u) for u in reachable), target, limit
+        ):
             add(_back(parent, u)[::-1] + _back(to_end, u)[1:])
     # Buffer around target for routing around barriers. POIs can be on a spur.
     # Without a target, the two-tree search already includes direct POI visits.
@@ -204,17 +215,27 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
             if circular and anchor in pois:
                 # Attach an off-loop POI at its nearest reachable point. This
                 # also works when a POI sits on a dead end beside the start.
-                for loop in base_loops[:min(16, limit)]:
+                for loop in base_loops[: min(16, limit)]:
                     if anchor in loop:
                         continue
-                    j = min(range(len(loop)), key=lambda i: middle.get(loop[i], float("inf")))
+                    j = min(
+                        range(len(loop)),
+                        key=lambda i: middle.get(loop[i], float("inf")),
+                    )
                     if loop[j] in middle and middle[loop[j]] <= 0.25 * target:
                         spur = _back(previous, loop[j])
-                        add(list(loop[:j]) + spur + spur[-2::-1] + list(loop[j + 1:]))
+                        add(list(loop[:j]) + spur + spur[-2::-1] + list(loop[j + 1 :]))
             prefix = _back(parent, anchor)[::-1]
             options = (
-                ((d[anchor] + cost) * 2 if returning else d[anchor] + cost + destination[u], u, u)
-                for u, cost in middle.items() if u in destination and u != start
+                (
+                    (d[anchor] + cost) * 2
+                    if returning
+                    else d[anchor] + cost + destination[u],
+                    u,
+                    u,
+                )
+                for u, cost in middle.items()
+                if u in destination and u != start
             )
             for u, _ in sample(options, target, max(12, limit // 2)):
                 outward = prefix + _back(previous, u)[-2::-1]
