@@ -5,7 +5,37 @@ a latitude/longitude pair. Compare surfaces, scenery, ascent and stops on a
 self-contained HTML map and take the GPX tracks with you. This is a planning
 prototype. Check the route against current signs, access and conditions.
 
-## Run a walk
+## Open the planner on this Mac
+
+Double-click **Plan a walk.command** in Finder. Keep its Terminal window open
+while you use the app. Stop it with Control-C. Alternatively run
+`.venv/bin/python -m ai_router.app` from this folder. The launcher opens an
+address on this Mac only. There are no online geocoding or tile requests.
+
+1. Start with the Watlington loop or choose another example. Type a town or
+   village for suggestions, or enter coordinates. Pick whether to start there
+   or look for nearby parking.
+2. Choose what you prefer. Open **Limits, required stops and paths to avoid**
+   to set firm requirements, including one to five stops of each type.
+3. Click **Find walks**. The tabs compare distance, ascent and the longest
+   mapped road section. Purple segments show where the route follows a road.
+4. On a loop, **Which way round?** compares climbing in the final third by
+   distance and the first connected viewpoint. Switch direction to reverse
+   the arrows, profile, order of stops and GPX. The start stays the same.
+5. Download the GPX for the selected direction or **Save all walks** for an
+   offline HTML report containing every route and direction. Reopening the
+   report starts with the original direction of the first walk.
+
+If no walk fits, the app counts the first failed check for each candidate.
+It can offer a new road, ascent or time limit when that one change would have
+let a candidate through. Select **Retry** to apply a suggestion. Required
+stops and exclusions stay in force. Limits never change automatically.
+
+The browser checks up to 40 candidates per start. It accepts 0.5–20 km targets
+and parking radii of 0.1–5 km. Point-to-point targets are capped at 12 km with
+endpoints up to 8.5 km apart in a straight line. The CLI exposes more options.
+
+## Run a walk from the command line
 
 From the repository root, with the prepared local environment and datasets:
 
@@ -58,7 +88,7 @@ by Git. Earlier all-mode OSMnx responses in the original repository are preserve
   An out-and-back retraces exactly and usually reports 50%.
 - Point-to-point walks need an end. Without a distance target, the planner
   favours short routes and excludes detours over 1.5 times the shortest distance
-  unless a mandatory stop is specified. A target permits scenic detours.
+  unless a mandatory stop or road length cap is specified. A target permits scenic detours.
 - Supply an exact local place or feature name, a mapped postcode or
   `"51.65,-1.00"`. Lookup is offline. Missing or ambiguous results need coordinates.
   Inputs snap to the closest surviving path node within 100 m. Check the gap on
@@ -78,6 +108,11 @@ by Git. Earlier all-mode OSMnx responses in the original repository are preserve
   (`cafe`), toilets, benches (`bench`), picnic sites and water (`drinking_water`).
   Water scenery means within 50 m of mapped water. Other land types use a 10 m
   buffer. Offroad is a path-type proxy and can include roadside footways.
+- `--max-road-m 500` limits the longest continuous run of mapped road edges
+  to 500 metres. A loop conservatively counts road sections touching at the
+  start and finish as one stretch. This measures mapped road types. It cannot
+  measure traffic, pavement quality or separation from cars. Service roads
+  count, while a separately mapped footway alongside a road does not.
 - `--avoid` supports steps, stiles (includes kissing gates), roads, soft
   surfaces, unpaved sections and explicit dog restrictions (`dogs_restricted`).
   Avoiding unpaved sections also excludes unknown surfaces. These filters cannot
@@ -93,7 +128,7 @@ by Git. Earlier all-mode OSMnx responses in the original repository are preserve
 ## Search and limitations
 
 A local undirected walking graph is built from the indexed extract for each
-search, up to a 30 km half-width. Pedestrian permissions override general access
+search, up to a 30 km half-width and 150,000 nodes. Pedestrian permissions override general access
 where explicit. Conditional and foot-one-way segments, locked barriers, fords,
 motorways and other excluded ways are omitted. A mapped footpath is not proof
 of a public right of way. Boundaries, missing tags and unmodelled restrictions
@@ -101,7 +136,12 @@ can affect results. The index uses OSM nodes and ways, without relation-only
 features or a separate definitive rights-of-way layer. No live conditions apply.
 
 Bounded Dijkstra trees generate loops, spurs and alternatives in different
-directions. Up to 80 candidates per start are evaluated by default. Try a
+directions. A second search penalises road edges if footpaths are preferred
+or the road limit is set. This changes path choice while retaining actual
+distance. If few loops fit, a return search penalises already walked edges.
+For multiple required stops the search tries up to eight seed walks and 32
+connector searches per start. The CLI evaluates up to 80 candidates per start
+by default. Try a
 different `--seed` or raise `--limit` to 500. No match within the search limit
 does not establish impossibility. Hard limits are applied before scoring.
 Target distance fit, average preference satisfaction and low repetition carry
@@ -117,7 +157,7 @@ Walks sharing at least 80% of weighted edge union are collapsed.
 WALK_INTEGRATION=1 .venv/bin/python -m unittest discover -v
 ```
 
-The second command includes snapshot-dependent Watlington and Pyrton checks.
+The HTTP tests use a temporary loopback port. The second command includes snapshot-dependent Watlington and Pyrton checks.
 For a new data vintage inspect changes to access, parking and viewpoint links
 before updating expected results.
 
