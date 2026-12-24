@@ -20,4 +20,4 @@ walk = "ai_router.cli:main"
 packages = ["ai_router"]
 
 [tool.setuptools.package-data]
-ai_router = ["map.html", "start.html"]
+ai_router = ["map.html", "start.html", "timing.js"]

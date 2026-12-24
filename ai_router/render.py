@@ -368,6 +368,7 @@ def export(result, folder):
         <h3>Along the way</h3>{"".join(itineraries)}</aside></section>""")
     template = Path(__file__).with_name("map.html").read_text()
     values = {
+        "TIMING": Path(__file__).with_name("timing.js").read_text(encoding="utf-8"),
         "TITLE": escape(title),
         "KIND": r.kind,
         "TABS": "".join(tabs),

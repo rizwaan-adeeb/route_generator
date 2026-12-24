@@ -18,11 +18,120 @@ section.reverse .way0,section:not(.reverse) .way1{display:none}
 .pin circle,.pin text,.arrow{transform:scale(var(--symbol,1));transform-origin:0 0}
 section.reverse .arrow{transform:rotate(180deg) scale(var(--symbol,1))}
 .road{font-size:14px}.road span{display:inline-block;border-top:5px solid #74478b;width:21px;vertical-align:middle;margin-right:7px}
+[hidden]{display:none!important}
+nav{margin-bottom:12px}
+nav .finish{font-weight:650}
+#timing{background:#fffefa;border:1px solid #cbd7c9;border-radius:14px;margin-bottom:22px;padding:12px 16px}
+#timing summary{cursor:pointer;font-weight:650;font-size:15px}
+#timing summary span{color:#526d60;font-weight:400;font-size:14px}
+.fields{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:15px 0}
+.fields label{font-weight:600;font-size:13px;min-width:0}
+.fields input,.fields select{display:block;width:100%;min-width:0;min-height:42px;margin-top:5px;padding:7px 9px;border:1px solid #aec2b5;border-radius:8px;color:inherit;background:white;font:16px system-ui}
+.fields select:disabled{opacity:.55}
+#planTime{display:grid;grid-template-columns:1fr 1.6fr;align-items:center;gap:14px;margin:10px 0;background:#e6efdf;border-radius:10px;padding:14px 16px;font-variant-numeric:tabular-nums}
+#planTime.late{background:#f8e6d7;color:#763c1b}
+#planTime strong{font-size:23px}
+#pauseLine{overflow-wrap:anywhere}
+.ring{display:inline-block;width:13px;height:13px;border-radius:50%;background:white;border:3px solid #a04517;margin-right:6px}
+li.rest{background:#f7e9d7;border-radius:10px;padding:8px}
+li b{flex:none}
+.eta{font-weight:650;color:#18593e}
+@media(max-width:850px){.fields{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:570px){
+  #timing{padding:12px}
+  #timing summary span{display:none}
+  .fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .fields label:last-child{grid-column:1/-1}
+  #planTime{grid-template-columns:1fr;gap:8px;padding:12px}
+  nav button{flex-wrap:wrap}
+  nav .finish{max-width:100%;width:100%;text-align:left;margin-top:3px}
+}
 </style>
 <header><div class="eyebrow">AI Router &nbsp; / &nbsp; Oxfordshire &nbsp; / &nbsp; @@KIND@@</div><h1>@@TITLE@@</h1></header>
-<nav>@@TABS@@</nav>@@PANELS@@
+<nav>@@TABS@@</nav>
+<details id="timing">
+<summary>Plan your time &amp; break <span>· Compare estimated finish times</span></summary>
+<div class="fields">
+<label>Start at<input type="time" id="depart" required></label>
+<label>Finish by (optional)<input type="time" id="deadline"></label>
+<label>Flat walking pace<select id="speed"><option value="3">3 km/h</option><option value="4">4 km/h</option><option value="5" selected>5 km/h</option><option value="6">6 km/h</option></select></label>
+<label>Break<select id="pause"><option value="0">No break</option><option value="10">10 min</option><option value="20" selected>20 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 hour</option></select></label>
+<label>Break near halfway<select id="kind"><option value="">Any rest stop</option><option value="bench">Bench</option><option value="picnic_site">Picnic site</option><option value="viewpoint">Viewpoint</option><option value="cafe">Café</option><option value="pub">Pub</option><option value="shelter">Shelter</option></select></label>
+</div>
+<div id="planTime" role="status"><div><strong id="endTime"></strong><div id="budget"></div></div>
+<div id="pauseLine"><span class="ring"></span><span id="restTime"></span><small id="restName"></small></div></div>
+<small>Estimates add 10 min per 100 m climbed. The ring marks a point on the route. Check access and opening hours. These settings only change the estimates here.</small>
+</details>
+@@PANELS@@
 <footer>@@COUNT@@ candidate walks checked. Walking times exclude breaks. The map shows selected walking paths and land features. Terrain estimates can miss short steep sections. Nearby stops may be inaccessible. Check rights of way, restrictions, current conditions and parking before setting out.<br>© OpenStreetMap contributors (openstreetmap.org/copyright, ODbL) · @@DATE@@ via Geofabrik. Contains OS data © Crown copyright and database right 2026.</footer>
 <script>
+@@TIMING@@
+const el=id=>document.getElementById(id), timing=el('timing');
+const sections=[...document.querySelectorAll('section')];
+const now=new Date();
+el('depart').value=clock((Math.ceil((now.getHours()*60+now.getMinutes())/15)*15)%1440);
+function timeValue(id){
+  const value=el(id).value;
+  if(!value)return null;
+  const [h,m]=value.split(':').map(Number);
+  return h*60+m;
+}
+function slack(margin){
+  if(margin===null)return '';
+  if(margin===0)return ' · on time';
+  return ' · '+Math.abs(margin)+(margin<0?' min late':' min spare');
+}
+function markPoint(section,km,reverse){
+  const line=section.querySelector('.route-line');
+  const fraction=km/Number(section.dataset.km);
+  const p=line.getPointAtLength(line.getTotalLength()*(reverse?1-fraction:fraction));
+  const ring=document.createElementNS('http://www.w3.org/2000/svg','circle');
+  for(const [key,value] of Object.entries({class:'timeMark',cx:p.x,cy:p.y,r:16,fill:'none',stroke:'#a04517','stroke-width':4}))
+    ring.setAttribute(key,value);
+  line.parentNode.append(ring);
+}
+function updateTime(){
+  const start=timeValue('depart'), deadline=timeValue('deadline');
+  const speed=Number(el('speed').value), pause=Number(el('pause').value), kind=el('kind').value;
+  const options={start,deadline,speed,pause,kind};
+  el('kind').disabled=!pause;
+  sections.forEach((section,i)=>{
+    const current=!section.hidden, reverse=section.classList.contains('reverse');
+    const list=section.querySelector(reverse?'.way1[data-half]':'.way0[data-half]');
+    const finish=document.querySelectorAll('nav .finish')[i], walking=section.querySelector('.walking');
+    walking.dataset.base??=walking.textContent;
+    walking.textContent=walking.dataset.base;finish.hidden=true;
+    section.querySelector('.timeMark')?.remove();
+    section.querySelectorAll('.eta').forEach(node=>node.textContent='');
+    section.querySelectorAll('.rest').forEach(node=>node.classList.remove('rest'));
+    if(!timing.open)return;
+    const items=[...list.querySelectorAll('li')];
+    const plan=start===null?null:schedule(section.dataset,items.map(li=>li.dataset),options);
+    finish.hidden=false;
+    finish.textContent=plan?'Finish '+clock(plan.finish)+slack(plan.margin):start===null?'':'Time unavailable';
+    if(plan)walking.textContent=plan.minutes+' min';
+    if(!current)return;
+    el('pauseLine').hidden=!plan;
+    el('planTime').classList.toggle('late',!!plan && plan.margin<0);
+    el('endTime').textContent=plan?'Finish around '+clock(plan.finish):start===null?'Choose a start time':'Time unavailable';
+    el('budget').textContent=plan?plan.minutes+' min walking'+(pause?' + '+pause+' min break':'')+slack(plan.margin):start===null?'':'This route is missing elevation data.';
+    if(!plan)return;
+    if(deadline!==null && deadline<start)el('budget').textContent+=' · Choose a finish time after your start on the same day.';
+    const stop=items[plan.choice];
+    const km=stop?Number(stop.dataset.km):Number(list.dataset.half.split(',')[speed-3]);
+    const label=stop?'Break':pause?'Break at halfway':'Halfway by time';
+    el('restTime').textContent=label+' · '+clock(plan.breakAt)+(pause?' – '+clock(plan.breakAt+pause):'')+' · '+km.toFixed(1)+' km';
+    const kindName=kind?el('kind').selectedOptions[0].textContent.toLowerCase():'rest stop';
+    el('restName').textContent=stop?'Stop '+(plan.choice+1)+' · '+stop.dataset.name:pause?'No on-route '+kindName+' mapped in the middle half by time. Choose a suitable place to pause.':'Based on distance and climbing in this direction.';
+    markPoint(section,km,reverse);
+    items.forEach((li,j)=>{
+      if(plan.arrivals[j]===null)return;
+      li.classList.toggle('rest',li===stop);
+      li.querySelector('.eta').textContent=' · '+clock(plan.arrivals[j])+(li===stop?' · '+pause+' min break':'');
+    });
+  });
+}
+timing.ontoggle=timing.oninput=updateTime;
 let svg,box;
 const embedded=window.parent!==window && location.href==='about:srcdoc';
 if(embedded && 'ResizeObserver' in window){
@@ -34,6 +143,7 @@ if(embedded && 'ResizeObserver' in window){
   new ResizeObserver(reportSize).observe(document.body);
 }
 function selection(){
+  updateTime();
   if(!embedded)return;
   const current=document.querySelector('section:not([hidden])');
   const reverse=current.classList.contains('reverse');
