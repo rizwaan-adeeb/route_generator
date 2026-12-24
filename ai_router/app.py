@@ -12,10 +12,26 @@ from pathlib import Path
 from sqlite3 import Error as DatabaseError
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs
+from zipfile import BadZipFile
+from zlib import error as CompressionError
 
 from .data import connect, locate, place_names
 from .graph import project
 from .planner import Planner, Request
+
+DATA_ERRORS = (
+    OSError,
+    DatabaseError,
+    BadZipFile,
+    CompressionError,
+    EOFError,
+    StopIteration,
+    json.JSONDecodeError,
+)
+DATA_HELP = (
+    "Could not read the local map files. Check data/terrain.zip and data/county.sqlite. "
+    "Move any damaged download aside, then run .venv/bin/python -m ai_router prepare and reopen the planner."
+)
 
 REASONS = {
     "distance": "distance range",
@@ -37,7 +53,7 @@ class NoMatches(ValueError):
 
 
 def parse_request(body):
-    values = parse_qs(body.decode("utf-8"), max_num_fields=50, errors="strict")
+    values = parse_qs(body.decode("utf-8"), max_num_fields=80, errors="strict")
 
     def field(key, default=""):
         options = values.get(key, [default])
@@ -92,6 +108,8 @@ def parse_request(body):
         prefer=tuple(values.get("prefer", [])),
         avoid=tuple(values.get("avoid", [])),
     )
+    if any(n > 5 for n in request.require.values()):
+        raise ValueError("Choose up to five stops of each kind.")
     request.validate()
     return request
 
@@ -103,6 +121,10 @@ def report(planner, body):
         with closing(connect(planner.data)) as db:
             start = project(*locate(db, request.start))
             end = project(*locate(db, request.end))
+        if start == end:
+            raise ValueError(
+                "The start and finish are the same. Choose a different finish or switch to a circular walk."
+            )
         if dist(start, end) > 8500 or (request.km or 0) > 12:
             raise ValueError(
                 "For a point-to-point walk choose places within 8.5 km of each other and a target up to 12 km."
@@ -199,9 +221,11 @@ class Handler(BaseHTTPRequestHandler):
                 json.dumps({"message": str(exc), "alternatives": exc.alternatives}),
                 "application/json",
             )
+        except DATA_ERRORS:
+            return self.reply(500, DATA_HELP)
         except ValueError as exc:
             return self.reply(422, str(exc))
-        except (OSError, DatabaseError, RuntimeError):
+        except RuntimeError:
             return self.reply(
                 500,
                 "Could not build this walk. Check the local map data or try a smaller area.",
@@ -219,7 +243,14 @@ def main():
             "Map files missing. Run python -m ai_router prepare from the project folder first."
         )
 
-    with WalkServer(Planner(), place_names("data")) as server:
+    try:
+        places = place_names("data")
+        planner = Planner()
+        if not planner.terrain.tiles:
+            raise BadZipFile("No terrain tiles in archive")
+    except DATA_ERRORS as exc:
+        raise SystemExit(DATA_HELP) from exc
+    with WalkServer(planner, places) as server:
         url = "http://" + server.host + "/"
         print(
             f"Open {url} to plan a walk. Keep this window open. Press Control-C to stop.",

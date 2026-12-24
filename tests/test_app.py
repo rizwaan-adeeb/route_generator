@@ -2,12 +2,14 @@
 
 from http.client import HTTPConnection
 from pathlib import Path
+from sqlite3 import DatabaseError
 from threading import Thread
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
+from zipfile import BadZipFile
 
-from ai_router.app import WalkServer, parse_request, report
+from ai_router.app import WalkServer, main, parse_request, report
 
 FORM = b"start=Watlington&km=8&parking=any&max_ascent=300&prefer=offroad&prefer=woodland&prefer=viewpoint"
 
@@ -41,6 +43,30 @@ class FormTests(TestCase):
         ]:
             with self.subTest(body=body), self.assertRaises(ValueError):
                 parse_request(body)
+
+    def test_stop_count_bounds(self):
+        r = parse_request(FORM + b"&require=viewpoint" * 5 + b"&require=bench" * 2)
+        self.assertEqual(r.require, {"viewpoint": 5, "bench": 2})
+        with self.assertRaisesRegex(ValueError, "five stops"):
+            parse_request(FORM + b"&require=viewpoint" * 6)
+
+    @patch("ai_router.app.connect")
+    def test_same_location(self, connect):
+        planner = Mock()
+        with self.assertRaisesRegex(ValueError, "circular walk"):
+            report(planner, b"start=51.64,-1&kind=point-to-point&end=51.640,-1.00")
+        planner.plan.assert_not_called()
+
+    @patch("ai_router.app.Path.is_file", return_value=True)
+    @patch("ai_router.app.place_names", return_value=[])
+    @patch("ai_router.app.Planner")
+    def test_launch_errors(self, planner, names, exists):
+        planner.side_effect = BadZipFile("unreadable")
+        with self.assertRaisesRegex(SystemExit, "terrain.zip"):
+            main()
+        names.side_effect = DatabaseError("unreadable")
+        with self.assertRaisesRegex(SystemExit, "county.sqlite"):
+            main()
 
     def test_guidance(self):
         planner = Mock()
@@ -88,6 +114,24 @@ class ServerTests(TestCase):
         self.assertEqual(self.call(Host="localhost")[0], 403)
         self.assertEqual(self.call(body=b"a" * 9000)[0], 400)
         self.planner.plan.assert_not_called()
+
+    def test_bad_data_responses(self):
+        for failure in (BadZipFile(), DatabaseError()):
+            self.planner.plan.side_effect = failure
+            code, body = self.call()
+            self.assertEqual(code, 500)
+            self.assertIn(b"prepare", body)
+
+    def test_retry_options(self):
+        self.planner.plan.return_value = SimpleNamespace(
+            walks=[],
+            rejections={"max_road_m": 1},
+            searched=1,
+            alternatives={"max_road_m": 612},
+        )
+        code, body = self.call()
+        self.assertEqual(code, 422)
+        self.assertIn(b'"alternatives": {"max_road_m": 612}', body)
 
     def test_result_cleanup_and_recovery(self):
         paths = []
