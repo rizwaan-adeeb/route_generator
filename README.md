@@ -37,6 +37,25 @@ The browser checks up to 40 candidates per start. It accepts 0.5–20 km targets
 and parking radii of 0.1–5 km. Point-to-point targets are capped at 12 km with
 endpoints up to 8.5 km apart in a straight line. The CLI exposes more options.
 
+## Take a walk on a Garmin
+
+1. In the local planner, choose the walk and, for a loop, the direction.
+   Open **Garmin Connect** above the map. **Download GPX & open Garmin**
+   saves the selected track and opens [Garmin Courses](https://connect.garmin.com/app/courses)
+   in a new tab. If the browser blocks the download, use **Download GPX only**.
+2. Sign in on Garmin's website, choose **Import** and select the filename shown
+   in the planner. For example, `W1R 8.3km 362e.gpx` means walk 1 in reverse.
+   The last four characters help distinguish walks of similar length.
+3. Choose **Hiking**, review the map, save and select **Send to Device**.
+   Sync a compatible watch with Garmin Connect.
+
+The GPX contains the route coordinates and available elevations. Importing it
+shares that track with Garmin. Search text stays out of the GPX name. The
+planner never asks for Garmin credentials or uploads a route automatically.
+Garmin lists the [Courses API](https://developer.garmin.com/gc-developer-program/enterprise/courses-api/)
+under its business programme. The [Personal API](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/)
+does not list course publishing.
+
 ## Run a walk from the command line
 
 From the repository root, with the prepared local environment and datasets:

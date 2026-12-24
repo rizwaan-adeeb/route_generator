@@ -59,6 +59,11 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 #submit:disabled{background:#486e5d}
 @media(max-width:680px){#plan>.actions{gap:5px;padding-top:8px}#plan>.actions small{font-size:12px}}
 @media(max-height:400px){#plan>.actions small{display:none}#plan>.actions{padding:5px 0}}
+#garmin{border:1px solid var(--line);padding:12px 16px;border-radius:14px;margin-top:12px}
+#garmin p{margin:10px 0}
+#handoff{color:white;background:var(--green)}
+#garmin a{font-size:14px;padding:10px 14px}
+@media(max-width:520px){#garmin .row a{flex-basis:100%}}
 </style></head>
 <body><main>
 <header><span class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#18593e"/><path d="M5 23L13 9L18 18L22 12L28 23" fill="none" stroke="#ecf7df" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="7" r="2.4" fill="#efb56c"/></svg>AI Router</span><small>Oxfordshire · Offline</small></header>
@@ -99,6 +104,13 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <progress hidden aria-label="Searching for walks"></progress>
 <section id="results" hidden>
 <div class="actions"><h2 tabindex="-1">Your walks</h2><div class="row"><button id="edit">Edit search</button><a id="save" download="walks.html">Save all walks ↓</a></div></div>
+<details id="garmin">
+<summary>Garmin Connect · <span id="choice">Select a walk</span></summary>
+<p>Download this walk and open Garmin Connect in a new tab. You choose when to upload the file.</p>
+<div class="row"><a id="handoff" hidden href="https://connect.garmin.com/app/courses" rel="noopener noreferrer" target="_blank">Download GPX &amp; open Garmin ↗</a>
+<a id="course" hidden>Download GPX only</a></div>
+<p class="hint">In Garmin Courses, select <strong>Import</strong> and choose <strong id="filename">the GPX</strong> from Downloads. Select <strong>Hiking</strong>, save, then use <strong>Send to Device</strong> and sync your watch.</p>
+</details>
 <iframe title="Walking routes and GPX downloads" sandbox="allow-scripts allow-downloads"></iframe>
 </section>
 <datalist id="places">@@PLACES@@</datalist>
@@ -106,10 +118,23 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 </main><script>
 const $=selector=>document.querySelector(selector), form=$('#plan'), fields=form.elements;
 const results=$('#results'), message=$('#message'), frame=$('iframe');
+const tracks=new Map();
+$('#handoff').onclick=()=>$('#course').click();
+function clearCourse(){
+  tracks.clear();$('#handoff').hidden=$('#course').hidden=true;$('#course').removeAttribute('href');
+  $('#filename').textContent='the GPX';$('#choice').textContent='Select a walk';$('#garmin').open=false;
+}
 // A sandboxed srcdoc has an opaque origin. Accept only our current report.
 window.addEventListener('message',event=>{
   if(results.hidden || event.source!==frame.contentWindow || event.origin!=='null')return;
-  const {type,height}=event.data||{};
+  const {type,height,file}=event.data||{};
+  if(type==='walk-choice' && tracks.has(file)){
+    const link=$('#course');
+    const {url,name}=tracks.get(file);
+    link.href=url;link.download=name+'.gpx';link.hidden=false;
+    $('#filename').textContent=link.download;$('#handoff').hidden=false;
+    $('#choice').textContent=file.replace('.gpx','').replace('walk-','Walk ').replace('-reverse',' · reverse');
+  }
   if(type==='walk-report-height' && Number.isInteger(height) && height>=200 && height<=30000){
     frame.style.height=(height+2)+'px';
   }
@@ -144,7 +169,7 @@ function sync(){
   $('#distanceHint').textContent=open?'Leave blank to favour shorter walks.':'Total distance including the return.';
 }
 function clearResult(){
-  results.hidden=true;frame.removeAttribute('srcdoc');frame.style.height='';message.textContent='';
+  clearCourse();results.hidden=true;frame.removeAttribute('srcdoc');frame.style.height='';message.textContent='';
   if($('#save').hasAttribute('href')){URL.revokeObjectURL($('#save').href);$('#save').removeAttribute('href')}
 }
 function focusRoute(){
@@ -211,6 +236,11 @@ form.onsubmit=async event=>{
     }
     if(!response.ok)throw new Error(page);
     $('#save').href=URL.createObjectURL(new Blob([page],{type:'text/html;charset=utf-8'}));
+    const doc=new DOMParser().parseFromString(page,'text/html');
+    for(const a of doc.querySelectorAll('a[download]')){
+      const url=a.getAttribute('href')||'';
+      if(/^walk-\d+(-reverse)?\.gpx$/.test(a.download) && url.startsWith('data:application/gpx+xml;base64,'))tracks.set(a.download,{url,name:a.dataset.course});
+    }
     frame.srcdoc=page;results.hidden=false;form.hidden=true;message.textContent='';
     $('h2').focus();window.scrollTo(0,0);
   }catch(error){

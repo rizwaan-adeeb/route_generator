@@ -1,6 +1,7 @@
 """Standalone route cards, interactive offline vector map, elevation plot and GPX."""
 
 import base64
+import hashlib
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 from html import escape
@@ -274,11 +275,11 @@ def export(result, folder):
         itineraries = []
         for way, walk in enumerate(walks):
             suffix = "-reverse" if way else ""
-            raw = gpx(
-                result.area.G,
-                walk,
-                f"{title} · Walk {i}" + (" · Reverse" if way else ""),
-            )
+            # Distinguish local files without copying a postcode or search into GPX.
+            nodes = ",".join(map(str, walk.path)).encode()
+            tag = hashlib.blake2s(nodes, digest_size=2).hexdigest()
+            course = f"W{i}{'R' if way else 'F'} {walk.km:.1f}km {tag}"
+            raw = gpx(result.area.G, walk, course)
             fname = f"walk-{i}{suffix}.gpx"
             (folder / fname).write_bytes(raw)
             data = base64.b64encode(raw).decode()
@@ -291,7 +292,7 @@ def export(result, folder):
                 )
             text = "Download reverse GPX" if way else "Download GPX"
             itineraries.append(
-                f'<div class="way{way}"><ol>{"".join(items) or "No mapped stops found."}</ol><a download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'
+                f'<div class="way{way}"><ol>{"".join(items) or "No mapped stops found."}</ol><a data-course="{course}" download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'
             )
         ascent = f"{w.ascent:.0f} m up" if w.ascent is not None else "Ascent unknown"
         tabs.append(

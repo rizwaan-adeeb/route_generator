@@ -65,6 +65,17 @@ class DirectionTests(unittest.TestCase):
         for w in (self.walk, reverse_loop(self.walk)):
             self.assertEqual(arrivals(self.area.G, w), [(0, 2), (0.2, 0), (0.6, 1)])
 
+    def test_garmin_names_omit_search_and_distinguish_direction(self):
+        self.result.request.start = "Private postcode"
+        with TemporaryDirectory() as folder:
+            report = self.result.export(folder).read_text()
+            for suffix, direction in [("", "F"), ("-reverse", "R")]:
+                raw = (Path(folder) / f"walk-1{suffix}.gpx").read_bytes()
+                self.assertNotIn(b"Private postcode", raw)
+                name = ET.fromstring(raw).findtext(".//{*}name")
+                self.assertRegex(name, rf"^W1{direction} 0\.8km [0-9a-f]{{4}}$")
+                self.assertIn(f'data-course="{name}"', report)
+
     def test_html_and_reverse_track_match(self):
         with TemporaryDirectory() as folder:
             report = self.result.export(folder).read_text()
