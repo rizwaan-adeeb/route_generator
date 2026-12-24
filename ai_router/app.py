@@ -121,7 +121,7 @@ def report(planner, body):
         with closing(connect(planner.data)) as db:
             start = project(*locate(db, request.start))
             end = project(*locate(db, request.end))
-        if start == end:
+        if start == end and not request.parking:
             raise ValueError(
                 "The start and finish are the same. Choose a different finish or switch to a circular walk."
             )

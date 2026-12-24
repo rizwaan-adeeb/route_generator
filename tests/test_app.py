@@ -56,6 +56,13 @@ class FormTests(TestCase):
         with self.assertRaisesRegex(ValueError, "circular walk"):
             report(planner, b"start=51.64,-1&kind=point-to-point&end=51.640,-1.00")
         planner.plan.assert_not_called()
+        planner.plan.return_value = SimpleNamespace(walks=[], rejections={}, searched=0)
+        with self.assertRaisesRegex(ValueError, "No route found"):
+            report(
+                planner,
+                b"start=51.64,-1&kind=point-to-point&end=51.640,-1.00&parking=any",
+            )
+        planner.plan.assert_called_once()
 
     @patch("ai_router.app.Path.is_file", return_value=True)
     @patch("ai_router.app.place_names", return_value=[])
