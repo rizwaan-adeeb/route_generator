@@ -156,3 +156,55 @@ class DirectionTests(unittest.TestCase):
         nav = report.split("<nav>")[1].split("</nav>")[0]
         self.assertIn(f"{self.walk.ascent:.0f} m up · longest road 200 m", nav)
         self.assertIn('</svg></div><div class="controls">', report)
+
+    def test_timetable_in_both_directions(self):
+        # Stops fall halfway up a climb or partway down a descent.
+        w = self.walk
+        w.profile = (
+            np.array([0, 100, 300, 500, 700, 800]),
+            np.array([0, 0, 16, 4, 10, 0]),
+        )
+        w.ascent = 22.0
+        w.stops[0].name = 'Peak "<East>" & West'
+        w.stops.append(Stop("bench", "Far bench", (200, 200), 2, 41, True, {}))
+        with TemporaryDirectory() as folder:
+            report = self.result.export(folder).read_text()
+        self.assertIn('<section data-km="0.8" data-up="22.0">', report)
+        self.assertIn('<span class="finish" hidden></span>', report)
+        self.assertIn('<strong class="walking">', report)
+        self.assertIn('data-name="Peak &quot;&lt;East&gt;&quot; &amp; West"', report)
+        orders = [ET.fromstring(item) for item in re.findall(r"<ol>.*?</ol>", report)]
+        self.assertEqual(len(orders), 2)
+        self.assertEqual(report.count('class="route-line"'), 1)
+        times = re.findall(r'data-half="([^"]+)"', report)
+        self.assertEqual(len(times), 2)
+        for i, speed in enumerate((3, 4, 5, 6)):
+            # Half the duration lies in a descent going forward, but in
+            # a climbing segment at the same location in reverse.
+            self.assertAlmostEqual(float(times[0].split(",")[i]), 0.4 - speed / 120)
+            self.assertAlmostEqual(
+                float(times[1].split(",")[i]),
+                0.3 + (6 / speed + 0.1) / (60 / speed + 6),
+            )
+        for order, climbs, kinds in [
+            (orders[0], [0, 8, 16, 19], ["", "viewpoint", "", "pub"]),
+            (orders[1], [0, 10, 16, 22], ["", "pub", "", "viewpoint"]),
+        ]:
+            self.assertEqual([float(li.get("data-up")) for li in order], climbs)
+            self.assertEqual(
+                [float(li.get("data-km")) for li in order], [0, 0.2, 0.4, 0.6]
+            )
+            self.assertEqual([li.get("data-kind") for li in order], kinds)
+            for li in order:
+                self.assertIsNotNone(li.find('div/small/span[@class="eta"]'))
+
+    def test_timetable_missing_terrain_is_not_flat(self):
+        w = self.walk
+        w.profile = (w.profile[0], None)
+        w.ascent = w.descent = w.grade = w.minutes = None
+        with TemporaryDirectory() as folder:
+            report = self.result.export(folder).read_text()
+        self.assertIn('<section data-km="0.8" data-up="">', report)
+        self.assertIn('<strong class="walking">—</strong>', report)
+        self.assertEqual(report.count('data-up=""'), 1 + 2 * len(w.stops))
+        self.assertEqual(report.count('data-half=""'), 2)

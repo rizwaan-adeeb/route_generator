@@ -119,6 +119,30 @@ def stop_text(s):
     return label, note
 
 
+def itinerary(walk, visits):
+    """Attach unrounded distance and positive climb at each first encounter."""
+    d, z = walk.profile
+    # Interpolating the cumulative ascent charges only the uphill part of a
+    # partially traversed segment. Downhill segments have zero additional cost.
+    climb = None if z is None else np.r_[0, np.cumsum(np.maximum(np.diff(z), 0))]
+    halfway = []
+    if climb is not None:
+        for speed in (3, 4, 5, 6):
+            minutes = d * (0.06 / speed) + climb / 10
+            halfway.append(str(np.interp(minutes[-1] / 2, minutes, d) / 1000))
+    items = []
+    for number, (km, idx) in enumerate(visits, 1):
+        stop = walk.stops[idx]
+        label, note = stop_text(stop)
+        kind = stop.kind if stop.linked and stop.offset <= 40 else ""
+        up = "" if climb is None else np.interp(km * 1000, d, climb)
+        items.append(
+            f'<li data-km="{km}" data-up="{up}" data-kind="{escape(kind)}" data-name="{escape(stop.name)}">'
+            f'<b>{number}</b><div>{label}<small>{km:.1f} km · {note}<span class="eta"></span></small></div></li>'
+        )
+    return "".join(items) or "No mapped stops found.", ",".join(halfway)
+
+
 def map_svg(result, w, visits):
     area = result.area
     G = area.G
@@ -170,8 +194,9 @@ def map_svg(result, w, visits):
                 f'<text transform="translate({xy(p)})" text-anchor="middle" class="town">{escape(name)}</text>'
             )
     for col, width in [("#fff", 10), ("#126549", 6)]:
+        route_class = ' class="route-line"' if col == "#126549" else ""
         out.append(
-            f'<path d="{line(coords)}" stroke="{col}" stroke-width="{width}" stroke-linejoin="round" fill="none" vector-effect="non-scaling-stroke"/>'
+            f'<path{route_class} d="{line(coords)}" stroke="{col}" stroke-width="{width}" stroke-linejoin="round" fill="none" vector-effect="non-scaling-stroke"/>'
         )
     roads = "".join(
         line(coords[i : i + 2])
@@ -285,20 +310,16 @@ def export(result, folder):
             data = base64.b64encode(raw).decode()
             track_id = hashlib.sha256(raw).hexdigest()
             charts.append(f'<div class="way{way}">{chart(walk)}</div>')
-            items = []
-            for number, (km, idx) in enumerate(visits[way], 1):
-                label, note = stop_text(w.stops[idx])
-                items.append(
-                    f"<li><b>{number}</b><div>{label}<small>{km:.1f} km · {note}</small></div></li>"
-                )
+            items, halfway = itinerary(walk, visits[way])
             text = "Download reverse GPX" if way else "Download GPX"
             itineraries.append(
-                f'<div class="way{way}"><ol>{"".join(items) or "No mapped stops found."}</ol><a data-track="{track_id}" data-course="{course}" download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'
+                f'<div class="way{way}" data-half="{halfway}"><ol>{items}</ol><a data-track="{track_id}" data-course="{course}" download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'
             )
         ascent = f"{w.ascent:.0f} m up" if w.ascent is not None else "Ascent unknown"
         tabs.append(
             f'<button onclick="showWalk({i - 1})">Walk {i} · {w.km:.2f} km'
-            f"<span>{ascent} · longest road {w.longest_road_m:.0f} m</span></button>"
+            f"<span>{ascent} · longest road {w.longest_road_m:.0f} m</span>"
+            '<span class="finish" hidden></span></button>'
         )
         start = result.area.G.nodes[w.path[0]]
         info = f"Start at {start['y']:.5f}, {start['x']:.5f}"
@@ -322,7 +343,8 @@ def export(result, folder):
             (f"{w.repeat:.0%}", "repeated"),
         ]
         facts = "".join(
-            f"<div><strong>{a}</strong><small>{b}</small></div>" for a, b in stats
+            f'<div><strong class="{b}">{a}</strong><small>{b}</small></div>'
+            for a, b in stats
         )
         surfaces = " · ".join(
             f"{escape(k)} {v:.0%}"
@@ -335,7 +357,8 @@ def export(result, folder):
             if w.grade is not None
             else ""
         )
-        panels.append(f"""<section><div><div class="canvas">{svg}</div><div class="controls"><button aria-label="Zoom in" onclick="zoom(1.35)">+</button><button aria-label="Zoom out" onclick="zoom(.74)">−</button><button onclick="resetMap()">Fit</button><div class="north">↑ N</div></div>
+        up = "" if w.ascent is None else w.ascent
+        panels.append(f"""<section data-km="{w.km}" data-up="{up}"><div><div class="canvas">{svg}</div><div class="controls"><button aria-label="Zoom in" onclick="zoom(1.35)">+</button><button aria-label="Zoom out" onclick="zoom(.74)">−</button><button onclick="resetMap()">Fit</button><div class="north">↑ N</div></div>
         <p class="road"><span></span>Mapped roads · {w.road_km:.2f} km total · longest stretch {w.longest_road_m:.0f} m</p>
         <p>{info}</p><small>Drag to pan · P parking · S start · F finish · numbers mark stops</small></div>
         <aside><div class="eyebrow">{w.difficulty} &nbsp; / &nbsp; {w.score:.0%} match</div>
