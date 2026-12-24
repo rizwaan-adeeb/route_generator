@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 from html import escape
@@ -74,12 +75,14 @@ def final_climb(w):
     return float(np.maximum(np.diff(heights), 0).sum())
 
 
-def arrivals(G, w):
+def arrivals(G, w, *, again=None):
     """Compute first encounters afresh for each direction, including repeated nodes."""
     first = {w.path[0]: 0.0}
     distance = 0.0
     for u, v in pairwise(w.path):
         distance += G[u][v]["length"]
+        if again is not None and v in first:
+            again.setdefault(v, []).append(distance / 1000)
         first.setdefault(v, distance / 1000)
     return sorted(((first[s.node], i) for i, s in enumerate(w.stops)))
 
@@ -119,8 +122,8 @@ def stop_text(s):
     return label, note
 
 
-def itinerary(walk, visits):
-    """Attach unrounded distance and positive climb at each first encounter."""
+def itinerary(walk, visits, again=None):
+    """Attach unrounded distance and positive climb for first and later encounters."""
     d, z = walk.profile
     # Interpolating the cumulative ascent charges only the uphill part of a
     # partially traversed segment. Downhill segments have zero additional cost.
@@ -136,8 +139,16 @@ def itinerary(walk, visits):
         label, note = stop_text(stop)
         kind = stop.kind if stop.linked and stop.offset <= 40 else ""
         up = "" if climb is None else np.interp(km * 1000, d, climb)
+        later = ""
+        if kind and climb is not None and again and stop.node in again:
+            distances = again[stop.node]
+            ups = np.interp(np.multiply(distances, 1000), d, climb)
+            pairs = json.dumps(
+                list(zip(distances, ups.tolist())), separators=(",", ":")
+            )
+            later = f' data-again="{pairs}"'
         items.append(
-            f'<li data-km="{km}" data-up="{up}" data-kind="{escape(kind)}" data-name="{escape(stop.name)}">'
+            f'<li data-km="{km}" data-up="{up}" data-kind="{escape(kind)}" data-name="{escape(stop.name)}"{later}>'
             f'<b>{number}</b><div>{label}<small>{km:.1f} km · {note}<span class="eta"></span></small></div></li>'
         )
     return "".join(items) or "No mapped stops found.", ",".join(halfway)
@@ -293,7 +304,11 @@ def export(result, folder):
         walks = [w]
         if r.kind == "circular":
             walks.append(reverse_loop(w))
-        visits = [arrivals(result.area.G, walk) for walk in walks]
+        repeats = [{} for _ in walks]
+        visits = [
+            arrivals(result.area.G, walk, again=repeats[way])
+            for way, walk in enumerate(walks)
+        ]
         svg = map_svg(result, w, visits)
         directions = direction_picker(walks, visits)
         charts = []
@@ -310,7 +325,7 @@ def export(result, folder):
             data = base64.b64encode(raw).decode()
             track_id = hashlib.sha256(raw).hexdigest()
             charts.append(f'<div class="way{way}">{chart(walk)}</div>')
-            items, halfway = itinerary(walk, visits[way])
+            items, halfway = itinerary(walk, visits[way], repeats[way])
             text = "Download reverse GPX" if way else "Download GPX"
             itineraries.append(
                 f'<div class="way{way}" data-half="{halfway}"><ol>{items}</ol><a data-track="{track_id}" data-course="{course}" download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'

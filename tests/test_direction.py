@@ -1,4 +1,5 @@
 import base64
+import json
 import re
 import unittest
 import xml.etree.ElementTree as ET
@@ -208,3 +209,28 @@ class DirectionTests(unittest.TestCase):
         self.assertIn('<strong class="walking">—</strong>', report)
         self.assertEqual(report.count('data-up=""'), 1 + 2 * len(w.stops))
         self.assertEqual(report.count('data-half=""'), 2)
+
+    def test_repeated_stop_encounters_use_each_directions_climb(self):
+        w = self.walk
+        w.path = [0, 1, 0, 1, 2, 3, 0]
+        w.km = 1.2
+        w.profile = (np.arange(0, 1201, 200), np.array([0, 10, 0, 10, 5, 20, 0]))
+        w.ascent = w.descent = 35.0
+        with TemporaryDirectory() as folder:
+            report = self.result.export(folder).read_text()
+        orders = [ET.fromstring(item) for item in re.findall(r"<ol>.*?</ol>", report)]
+        self.assertEqual(len(orders), 2)
+        for order, first, again in [
+            (orders[0], 0.2, [[0.6, 20.0]]),
+            (orders[1], 0.6, [[1.0, 35.0]]),
+        ]:
+            self.assertEqual(len(order), 3)
+            self.assertEqual([li.findtext("b") for li in order], ["1", "2", "3"])
+            self.assertIsNone(order[0].get("data-again"))  # unlinked start
+            summit = order.find('li[@data-kind="viewpoint"]')
+            self.assertEqual(float(summit.get("data-km")), first)
+            self.assertEqual(json.loads(summit.get("data-again")), again)
+        w.profile = (w.profile[0], None)
+        w.ascent = w.descent = w.grade = w.minutes = None
+        with TemporaryDirectory() as folder:
+            self.assertNotIn("data-again=", self.result.export(folder).read_text())
