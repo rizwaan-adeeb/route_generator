@@ -3,6 +3,9 @@
 import json
 import sqlite3
 import zipfile
+from collections import Counter
+from contextlib import closing
+from difflib import get_close_matches
 from pathlib import Path
 
 import requests
@@ -161,6 +164,25 @@ def connect(folder):
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
 
 
+PLACES = {"city", "town", "village", "hamlet", "suburb"}
+
+
+def _places(db):
+    rows = db.execute("""SELECT label,tags FROM features
+                         WHERE label<>'' AND tags LIKE '%"place"%'""")
+    names = Counter(
+        label for label, tags in rows if json.loads(tags).get("place") in PLACES
+    )
+    # Exclude names shared by multiple settlements rather than picking one.
+    return sorted((name for name, n in names.items() if n == 1), key=str.casefold)
+
+
+def place_names(folder):
+    """Suggest only local places, without sending search terms to a service."""
+    with closing(connect(folder)) as db:
+        return _places(db)
+
+
 def locate(db, value):
     """Return lon,lat. Public coordinate inputs are lat,lon."""
     if isinstance(value, str) and "," in value:
@@ -178,21 +200,27 @@ def locate(db, value):
             if value.strip()
             else []
         )
-        places = [
-            r
-            for r in rows
-            if json.loads(r[2]).get("place")
-            in ("city", "town", "village", "hamlet", "suburb")
-        ]
+        places = [r for r in rows if json.loads(r[2]).get("place") in PLACES]
         rows = places or rows
         if not rows:
-            raise ValueError(f"No local match for {value!r}. Use latitude,longitude.")
+            choices = {name.casefold(): name for name in _places(db)}
+            close = get_close_matches(
+                value.strip().casefold(), choices, n=3, cutoff=0.68
+            )
+            hint = (
+                "Try " + ", ".join(choices[n] for n in close) + "."
+                if close
+                else "Use latitude,longitude."
+            )
+            raise ValueError(f"No local match for {value!r}. {hint}")
         if (
             max(r[0] for r in rows) - min(r[0] for r in rows) > 0.015
             or max(r[1] for r in rows) - min(r[1] for r in rows) > 0.01
         ):
             raise ValueError(f"Ambiguous location {value!r}. Use latitude,longitude.")
         return tuple(sum(r[i] for r in rows) / len(rows) for i in (0, 1))
+    if len(value) != 2:
+        raise ValueError("Enter coordinates as latitude,longitude.")
     lat, lon = value
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise ValueError("Invalid latitude,longitude")

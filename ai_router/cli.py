@@ -38,6 +38,9 @@ def main():
     walk.add_argument(
         "--max-grade", type=float, help="Absolute gradient in percent, estimated"
     )
+    walk.add_argument(
+        "--max-road-m", type=float, help="Maximum continuous road walking in metres"
+    )
     walk.add_argument("--max-minutes", type=float)
     walk.add_argument("--max-repeat", type=float, default=0.2)
     walk.add_argument("--difficulty", choices=["easy", "moderate", "hard"])
@@ -69,9 +72,12 @@ def main():
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))
     if not result.walks:
+        reasons = ", ".join(
+            f"{k}: {n}" for k, n in Counter(result.rejections).most_common(3)
+        )
         parser.exit(
             1,
-            f"No match found within the search limit ({result.searched} candidates checked).\n",
+            f"No match found within the search limit ({result.searched} candidates checked). {reasons}\n",
         )
     for i, w in enumerate(result.walks, 1):
         print(f"{i}. {w.summary()}")

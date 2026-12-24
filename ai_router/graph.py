@@ -15,6 +15,8 @@ project = Transformer.from_crs(4326, 27700, always_xy=True).transform
 unproject = Transformer.from_crs(27700, 4326, always_xy=True).transform
 PATHS = {"path", "footway", "bridleway", "pedestrian", "steps", "track", "corridor"}
 ROADS = {
+    "trunk",
+    "trunk_link",
     "residential",
     "living_street",
     "unclassified",
@@ -183,8 +185,10 @@ class Area:
         ]
         west, south = np.min(corners, axis=0)
         east, north = np.max(corners, axis=0)
+        # The one-column x index causes random reads across half the county.
+        # A sequential scan plus a small, stable local sort is cheaper.
         rows = db.execute(
-            "SELECT id,tags,coords FROM features WHERE x<=? AND east>=? AND y<=? AND north>=?",
+            "SELECT id,tags,coords FROM features NOT INDEXED WHERE x<=? AND east>=? AND y<=? AND north>=? ORDER BY x,rowid",
             tuple(map(float, (east, west, north, south))),
         )
         self.G = G = nx.Graph()
