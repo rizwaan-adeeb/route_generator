@@ -109,3 +109,39 @@ class DirectionTests(unittest.TestCase):
             report = self.result.export(folder).read_text()
             self.assertNotIn("Which way round?", report)
             self.assertFalse((Path(folder) / "walk-1-reverse.gpx").exists())
+
+    def test_arrows_skip_regularly_spaced_spurs(self):
+        # Every 5%, 15%, ... of total distance lies on a retraced spur.
+        from ai_router.render import map_svg
+
+        g = nx.Graph()
+        path = []
+        for i in range(10):
+            theta = i * np.pi / 5
+            g.add_node(i, xy=(100 * np.cos(theta), 100 * np.sin(theta)))
+            mid = theta + np.pi / 10
+            for n, r in ((10 + i, 100), (20 + i, 108)):
+                g.add_node(n, xy=(r * np.cos(mid), r * np.sin(mid)))
+            path.extend([i, 10 + i, 20 + i, 10 + i])
+        path.append(0)
+        nx.add_path(g, path, highway="path")
+        self.area.G = g
+        self.walk.path = path
+        self.walk.stops = []
+        svg = map_svg(self.result, self.walk, [[]])
+        self.assertEqual(svg.count('class="arrow"'), 10)
+
+    def test_cluster_inset_and_tabs(self):
+        self.walk.stops = [
+            Stop("bench", str(i), (200, 0), 1, 0, True, {}) for i in range(14)
+        ]
+        with TemporaryDirectory() as folder:
+            report = self.result.export(folder).read_text()
+        positions = re.findall(r'translate\(([\d.-]+),([\d.-]+)\)" class="pin"', report)
+        self.assertEqual(len(set(positions)), 15)
+        self.assertTrue(
+            all(17 <= float(x) <= 783 and 17 <= float(y) <= 613 for x, y in positions)
+        )
+        nav = report.split("<nav>")[1].split("</nav>")[0]
+        self.assertIn(f"{self.walk.ascent:.0f} m up · longest road 200 m", nav)
+        self.assertIn('</svg></div><div class="controls">', report)

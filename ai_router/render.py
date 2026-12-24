@@ -186,11 +186,11 @@ def map_svg(result, w, visits):
         edges = list(pairwise(w.path))
         directed = set(edges)
         deltas = np.diff(coords, axis=0)
-        distances = np.r_[0, np.cumsum(np.linalg.norm(deltas, axis=1))]
-        for pos in np.arange(0.05, 1, 0.1) * distances[-1]:
+        eligible = np.array([(v, u) not in directed for u, v in edges])
+        distances = np.r_[0, np.cumsum(np.linalg.norm(deltas, axis=1) * eligible)]
+        positions = np.arange(0.05, 1, 0.1) * distances[-1] if distances[-1] else ()
+        for pos in positions:
             j = np.searchsorted(distances, pos, side="right") - 1
-            if edges[j][::-1] in directed:
-                continue
             dx, dy = deltas[j]
             point = coords[j] + deltas[j] * (pos - distances[j]) / (
                 distances[j + 1] - distances[j]
@@ -204,15 +204,22 @@ def map_svg(result, w, visits):
 
     # Keep clustered markers legible at the initial zoom, with leader lines.
     def marker(point):
-        for radius in (0, 32, 52, 76, 100, 135):
+        centre = np.array([x, y])
+        # Nearby sites may sit beyond the fitted route. Keep their number in
+        # view and let the leader line point to the actual mapped location.
+        inset = np.array([378, 293]) / scale
+        anchor = np.clip(point, centre - inset, centre + inset)
+        for radius in (0, 32, 52, 76, 100, 135, 175, 210):
             for angle in np.arange(12) * np.pi / 6:
-                candidate = point + radius / scale * np.array(
+                candidate = anchor + radius / scale * np.array(
                     [np.cos(angle), np.sin(angle)]
                 )
+                if np.any(np.abs(candidate - centre) > inset):
+                    continue
                 if all(dist(candidate, q) * scale > 29 for q in used):
                     used.append(candidate)
                     return candidate
-        return point
+        return anchor
 
     for idx, s in enumerate(w.stops):
         label, note = stop_text(s)
@@ -286,8 +293,10 @@ def export(result, folder):
             itineraries.append(
                 f'<div class="way{way}"><ol>{"".join(items) or "No mapped stops found."}</ol><a download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'
             )
+        ascent = f"{w.ascent:.0f} m up" if w.ascent is not None else "Ascent unknown"
         tabs.append(
-            f'<button onclick="showWalk({i - 1})">Walk {i} &nbsp; {w.km:.2f} km</button>'
+            f'<button onclick="showWalk({i - 1})">Walk {i} · {w.km:.2f} km'
+            f"<span>{ascent} · longest road {w.longest_road_m:.0f} m</span></button>"
         )
         start = result.area.G.nodes[w.path[0]]
         info = f"Start at {start['y']:.5f}, {start['x']:.5f}"
@@ -324,7 +333,7 @@ def export(result, folder):
             if w.grade is not None
             else ""
         )
-        panels.append(f"""<section><div><div class="canvas">{svg}<div class="controls"><button aria-label="Zoom in" onclick="zoom(1.35)">+</button><button aria-label="Zoom out" onclick="zoom(.74)">−</button><button onclick="resetMap()">Fit</button></div><div class="north">↑ N</div></div>
+        panels.append(f"""<section><div><div class="canvas">{svg}</div><div class="controls"><button aria-label="Zoom in" onclick="zoom(1.35)">+</button><button aria-label="Zoom out" onclick="zoom(.74)">−</button><button onclick="resetMap()">Fit</button><div class="north">↑ N</div></div>
         <p class="road"><span></span>Mapped roads · {w.road_km:.2f} km total · longest stretch {w.longest_road_m:.0f} m</p>
         <p>{info}</p><small>Drag to pan · P parking · S start · F finish · numbers mark stops</small></div>
         <aside><div class="eyebrow">{w.difficulty} &nbsp; / &nbsp; {w.score:.0%} match</div>
