@@ -24,9 +24,12 @@ address on this Mac only. There are no online geocoding or tile requests.
 4. On a loop, **Which way round?** compares climbing in the final third by
    distance and the first connected viewpoint. Switch direction to reverse
    the arrows, profile, order of stops and GPX. The start stays the same.
-5. Download the GPX for the selected direction or **Save all walks** for an
-   offline HTML report containing every route and direction. Reopening the
-   report starts with the original direction of the first walk.
+5. Open **Plan your time & break** under the walk tabs. Set a start, optional
+   same-day finish deadline, pace and one break. Compare finish times on the
+   tabs. A late finish includes an earlier start suggestion when possible.
+6. Download the GPX for the selected direction or **Save all walks** for an
+   offline HTML report containing every route and direction. The saved report
+   reopens on the selected walk and direction with your timing settings.
 
 If no walk fits, the app counts the first failed check for each candidate.
 It can offer a new road, ascent or time limit when that one change would have
@@ -36,6 +39,27 @@ stops and exclusions stay in force. Limits never change automatically.
 The browser checks up to 40 candidates per start. It accepts 0.5–20 km targets
 and parking radii of 0.1–5 km. Point-to-point targets are capped at 12 km with
 endpoints up to 8.5 km apart in a straight line. The CLI exposes more options.
+
+## Plan a break
+
+Timing estimates use a flat walking speed of 3–6 km/h plus 10 minutes per
+100 m climbed. The default start is rounded up to a quarter hour on your
+device. Finish estimates round walking time up to the next whole minute.
+The comparison changes neither the route ranking nor the original walking
+time filter. Leave a buffer for conditions, rest and delays.
+
+The ring marks a suggested break at an on-route stop nearest to halfway by
+walking time, including return visits. The planner considers the middle half
+of the walk by time. Choose a particular type or let it consider benches,
+picnic sites, viewpoints, cafés, pubs and shelters. If none qualify, the ring
+shows halfway by time without assuming a facility exists. With **No break**
+it shows that midpoint and adds no pause. Missing elevations disable timing.
+Stop times refer to first encounters and flag a planned break on a later pass.
+Nearby unverified places have no arrival times. Check access and opening hours.
+
+Try **Christmas Common** from the named start, **Out and back**, 3.8 km,
+with a required viewpoint. Timing and the break marker stay in the report.
+Garmin receives the selected GPX track without a schedule.
 
 ## Take a walk on a Garmin
 
@@ -202,6 +226,8 @@ Walks sharing at least 80% of weighted edge union are collapsed.
 .venv/bin/python -m unittest discover -v
 WALK_INTEGRATION=1 .venv/bin/python -m unittest discover -v
 ```
+
+The timing calculations also have independent tests. Run `node --test tests/timing.test.cjs` with Node installed. The app needs no Node runtime.
 
 The HTTP tests use a temporary loopback port. The second command includes snapshot-dependent Watlington and Pyrton checks.
 For a new data vintage inspect changes to access, parking and viewpoint links

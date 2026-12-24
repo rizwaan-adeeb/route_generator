@@ -41,3 +41,12 @@ test('conservative finish margin, including exact deadline and fractions', () =>
   assert.equal(walk(8).margin, 4);
   assert.equal(schedule(route, [], {...options, deadline:null}).margin, null);
 });
+
+test('break can use a later pass without delaying the first encounter', () => {
+  const twice = {...stop(.5, 10), again: '[[3.9,60],[7,90]]'};
+  const plan = schedule(route, [twice, stop(5, 70)], options);
+  assert.equal(plan.choice, 0);
+  assert.equal(plan.breakKm, 3.9);
+  assert.equal(clock(plan.breakAt), '10:53');
+  assert.deepEqual(plan.arrivals.map(clock), ['10:07','11:27']);
+});

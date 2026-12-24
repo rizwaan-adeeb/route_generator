@@ -139,6 +139,14 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 const $=selector=>document.querySelector(selector), form=$('#plan'), fields=form.elements;
 const results=$('#results'), message=$('#message'), frame=$('iframe');
 const tracks=new Map();
+let savedPlan='';
+$('#save').onclick=()=>{
+  const link=$('#save');
+  URL.revokeObjectURL(link.href);
+  // Insert only encoded values into a quoted attribute, never markup from the frame.
+  const html=frame.srcdoc.replace('<html lang="en">','<html lang="en" data-plan="'+savedPlan+'">');
+  link.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+};
 $('#handoff').onclick=()=>$('#course').click();
 const phone=$('#phone'), note=$('#phoneNote'), scan=$('#scan');
 let transfer=null, timer;
@@ -178,14 +186,16 @@ $('#garmin').ontoggle=()=>{if(!$('#garmin').open)stopPhone()};
 window.addEventListener('pagehide',()=>stopPhone());
 function clearCourse(){
   stopPhone();phone.hidden=true;delete phone.dataset.track;
-  tracks.clear();$('#handoff').hidden=$('#course').hidden=true;$('#course').removeAttribute('href');
+  savedPlan='';tracks.clear();$('#handoff').hidden=$('#course').hidden=true;$('#course').removeAttribute('href');
   $('#filename').textContent='the GPX';$('#choice').textContent='Select a walk';$('#garmin').open=false;
 }
 // A sandboxed srcdoc has an opaque origin. Accept only our current report.
 window.addEventListener('message',event=>{
   if(results.hidden || event.source!==frame.contentWindow || event.origin!=='null')return;
-  const {type,height,file}=event.data||{};
+  const {type,height,file,settings}=event.data||{};
   if(type==='walk-choice' && tracks.has(file)){
+    const valid=Array.isArray(settings) && settings.length===6 && settings.every(x=>typeof x==='string' && /^[a-z0-9_:]{0,16}$/.test(x));
+    savedPlan=encodeURIComponent(JSON.stringify(valid?[file,...settings]:[file]));
     const link=$('#course');
     const {url,name,track}=tracks.get(file);
     if(phone.dataset.track!==track)stopPhone();

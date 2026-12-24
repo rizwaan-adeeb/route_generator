@@ -15,7 +15,7 @@ nav button{border-radius:12px;text-align:left}nav span{display:block;font-size:1
 .directions button{border-radius:10px;text-align:left;padding:12px;font-size:15px}
 .directions span{display:block;font-size:13px;font-weight:400;line-height:1.5}
 section.reverse .way0,section:not(.reverse) .way1{display:none}
-.pin circle,.pin text,.arrow{transform:scale(var(--symbol,1));transform-origin:0 0}
+.timeMark circle,.pin circle,.pin text,.arrow{transform:scale(var(--symbol,1));transform-origin:0 0}
 section.reverse .arrow{transform:rotate(180deg) scale(var(--symbol,1))}
 .road{font-size:14px}.road span{display:inline-block;border-top:5px solid #74478b;width:21px;vertical-align:middle;margin-right:7px}
 [hidden]{display:none!important}
@@ -60,7 +60,7 @@ li b{flex:none}
 </div>
 <div id="planTime" role="status"><div><strong id="endTime"></strong><div id="budget"></div></div>
 <div id="pauseLine"><span class="ring"></span><span id="restTime"></span><small id="restName"></small></div></div>
-<small>Estimates add 10 min per 100 m climbed. The ring marks a point on the route. Check access and opening hours. These settings only change the estimates here.</small>
+<small>Estimates add 10 min per 100 m climbed. The ring marks a point on the route. Check access and opening hours. Finish by is for the same day. Search limits use 5 km/h without breaks.</small>
 </details>
 @@PANELS@@
 <footer>@@COUNT@@ candidate walks checked. Walking times exclude breaks. The map shows selected walking paths and land features. Terrain estimates can miss short steep sections. Nearby stops may be inaccessible. Check rights of way, restrictions, current conditions and parking before setting out.<br>© OpenStreetMap contributors (openstreetmap.org/copyright, ODbL) · @@DATE@@ via Geofabrik. Contains OS data © Crown copyright and database right 2026.</footer>
@@ -85,10 +85,13 @@ function markPoint(section,km,reverse){
   const line=section.querySelector('.route-line');
   const fraction=km/Number(section.dataset.km);
   const p=line.getPointAtLength(line.getTotalLength()*(reverse?1-fraction:fraction));
+  const group=document.createElementNS('http://www.w3.org/2000/svg','g');
+  group.setAttribute('transform','translate('+p.x+' '+p.y+')');
+  group.setAttribute('class','timeMark');
   const ring=document.createElementNS('http://www.w3.org/2000/svg','circle');
-  for(const [key,value] of Object.entries({class:'timeMark',cx:p.x,cy:p.y,r:16,fill:'none',stroke:'#a04517','stroke-width':4}))
+  for(const [key,value] of Object.entries({r:16,fill:'none',stroke:'#a04517','stroke-width':4}))
     ring.setAttribute(key,value);
-  line.parentNode.append(ring);
+  group.append(ring);line.parentNode.append(group);
 }
 function updateTime(){
   const start=timeValue('depart'), deadline=timeValue('deadline');
@@ -116,10 +119,12 @@ function updateTime(){
     el('endTime').textContent=plan?'Finish around '+clock(plan.finish):start===null?'Choose a start time':'Time unavailable';
     el('budget').textContent=plan?plan.minutes+' min walking'+(pause?' + '+pause+' min break':'')+slack(plan.margin):start===null?'':'This route is missing elevation data.';
     if(!plan)return;
-    if(deadline!==null && deadline<start)el('budget').textContent+=' · Choose a finish time after your start on the same day.';
+    if(deadline!==null && deadline<start)el('budget').textContent+=' · Finish by must be on the same day and after the start.';
+    if(plan.margin<0 && start+plan.margin>=0)el('budget').textContent+=' · Allow for a '+clock(start+plan.margin)+' start or earlier.';
     const stop=items[plan.choice];
-    const km=stop?Number(stop.dataset.km):Number(list.dataset.half.split(',')[speed-3]);
-    const label=stop?'Break':pause?'Break at halfway':'Halfway by time';
+    const km=plan.breakKm??Number(list.dataset.half.split(',')[speed-3]);
+    const later=stop && km>Number(stop.dataset.km);
+    const label=stop?(later?'Break on a later pass':'Break'):pause?'Break at halfway':'Halfway by time';
     el('restTime').textContent=label+' · '+clock(plan.breakAt)+(pause?' – '+clock(plan.breakAt+pause):'')+' · '+km.toFixed(1)+' km';
     const kindName=kind?el('kind').selectedOptions[0].textContent.toLowerCase():'rest stop';
     el('restName').textContent=stop?'Stop '+(plan.choice+1)+' · '+stop.dataset.name:pause?'No on-route '+kindName+' mapped in the middle half by time. Choose a suitable place to pause.':'Based on distance and climbing in this direction.';
@@ -127,11 +132,13 @@ function updateTime(){
     items.forEach((li,j)=>{
       if(plan.arrivals[j]===null)return;
       li.classList.toggle('rest',li===stop);
-      li.querySelector('.eta').textContent=' · '+clock(plan.arrivals[j])+(li===stop?' · '+pause+' min break':'');
+      const when=later?' · break at '+clock(plan.breakAt):' · '+pause+' min break';
+      li.querySelector('.eta').textContent=' · '+clock(plan.arrivals[j])+(li===stop?when:'');
     });
   });
 }
-timing.ontoggle=timing.oninput=updateTime;
+const timeFields=['depart','deadline','speed','pause','kind'];
+timing.ontoggle=timing.oninput=selection;
 let svg,box;
 const embedded=window.parent!==window && location.href==='about:srcdoc';
 if(embedded && 'ResizeObserver' in window){
@@ -143,12 +150,15 @@ if(embedded && 'ResizeObserver' in window){
   new ResizeObserver(reportSize).observe(document.body);
 }
 function selection(){
+  if(embedded)announceSelection();
   updateTime();
-  if(!embedded)return;
+}
+function announceSelection(){
   const current=document.querySelector('section:not([hidden])');
   const reverse=current.classList.contains('reverse');
   const track=current.querySelector(reverse?'.way1 a[download]':'.way0 a[download]');
-  if(track)window.parent.postMessage({type:'walk-choice',file:track.download},'*');
+  const settings=[timing.open?'open':'closed',...timeFields.map(id=>el(id).value)];
+  if(track)window.parent.postMessage({type:'walk-choice',file:track.download,settings},'*');
 }
 function chooseDirection(button,reverse){
   button.closest('section').classList.toggle('reverse',Boolean(reverse));
@@ -162,5 +172,28 @@ function draw(){
 function resetMap(){box=[0,0,800,630];draw()}
 function zoom(k){let w=Math.min(1000,Math.max(80,box[2]/k)),h=w*630/800;box=[box[0]+(box[2]-w)/2,box[1]+(box[3]-h)/2,w,h];draw()}
 function showWalk(i){document.querySelectorAll('section').forEach((s,j)=>s.hidden=j!==i);document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i));svg=document.querySelectorAll('.map')[i];resetMap();selection()}
-document.querySelectorAll('.map').forEach(m=>{let pos;m.onpointerdown=e=>{m.setPointerCapture(e.pointerId);pos=[e.clientX,e.clientY]};m.onpointermove=e=>{if(!pos)return;let f=box[2]/m.clientWidth;box[0]-=(e.clientX-pos[0])*f;box[1]-=(e.clientY-pos[1])*f;pos=[e.clientX,e.clientY];draw()};m.onlostpointercapture=()=>pos=null});showWalk(0);
+document.querySelectorAll('.map').forEach(m=>{let pos;m.onpointerdown=e=>{m.setPointerCapture(e.pointerId);pos=[e.clientX,e.clientY]};m.onpointermove=e=>{if(!pos)return;let f=box[2]/m.clientWidth;box[0]-=(e.clientX-pos[0])*f;box[1]-=(e.clientY-pos[1])*f;pos=[e.clientX,e.clientY];draw()};m.onlostpointercapture=()=>pos=null});
+function restoreWalk(){
+  const saved=document.documentElement.dataset.plan;
+  if(!saved)return showWalk(0);
+  let values;
+  try{values=JSON.parse(decodeURIComponent(saved))}catch{return showWalk(0)}
+  if(!Array.isArray(values))return showWalk(0);
+  const [file,state,...settings]=values;
+  const link=[...document.querySelectorAll('a[download]')].find(a=>a.download===file);
+  if(!link)return showWalk(0);
+  if(settings.length===timeFields.length && settings.every((value,i)=>{
+    const field=el(timeFields[i]);
+    return typeof value==='string' && (field.options
+      ? [...field.options].some(o=>o.value===value)
+      : value==='' || /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
+  })){
+    timeFields.forEach((id,i)=>el(id).value=settings[i]);
+    timing.open=state==='open';
+  }
+  const section=link.closest('section');
+  showWalk(sections.indexOf(section));
+  if(link.closest('.way1'))section.querySelector('.directions button:last-child').click();
+}
+restoreWalk();
 </script></html>
