@@ -55,6 +55,23 @@ class QualityTests(unittest.TestCase):
         self.terrain.heights = lambda points: np.ones(len(points))
         self.loop = [0, 1, 2, 3, 0]
 
+    def test_retraced_loop_cannot_displace_valid_loop(self):
+        # Both loops are 400 m. Only the road loop meets the repeat budget.
+        g = network(
+            (0, 1, 100),
+            (1, 2, 100),
+            (2, 3, 100),
+            (3, 0, 100),
+            (0, 4, 110),
+            (4, 5, 60),
+            (5, 6, 60),
+            (6, 4, 60),
+        )
+        for n, m in ((0, 1), (1, 2), (2, 3), (3, 0)):
+            g[n][m]["highway"] = "residential"
+        paths = generate(g, 0, "circular", 400, offroad=True, max_repeat=0.2, limit=1)
+        self.assertEqual(paths, [[0, 1, 2, 3, 0]])
+
     def test_road_seam_and_cap(self):
         self.g[0][1]["highway"] = "service"
         self.g[3][0]["highway"] = "residential"

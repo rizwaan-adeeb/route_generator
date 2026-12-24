@@ -155,6 +155,7 @@ def generate(
     linked=None,
     offroad=False,
     tolerance_m=0,
+    max_repeat=None,
 ):
     """Return up to limit node lists, favouring visits to optional via nodes.
 
@@ -265,8 +266,13 @@ def generate(
         if required:
             for n in set(path).intersection(linked):
                 counts.update(linked[n])
+        # Reserve the evaluation budget for routes that can still pass. Otherwise
+        # a short off-road spur can crowd out a usable circular walk.
+        in_range = target_m is None or abs(length - target) <= tolerance_m + 1e-6
+        valid_loop = not circular or max_repeat is None or penalty <= max_repeat
+        complete = all(counts[k] >= v for k, v in required.items())
         candidates[key] = (
-            1 if all(counts[k] >= v for k, v in required.items()) else 2,
+            1 if in_range and valid_loop and complete else 2 if complete else 3,
             error + penalty - bonus + (road / length if length else 0),
         )
 
@@ -385,6 +391,26 @@ def generate(
             )
             for u, v in sample(chords, target, limit):
                 add(_back(prev, u)[::-1] + _back(prev, v))
+    if circular and sum(rank == 1 for rank, _ in candidates.values()) < 5:
+        # A single shortest-path tree often shares a long approach on both
+        # legs. Try a few returns that penalise the actual outward edges.
+        tree, back = (alt, prev) if offroad else (d, parent)
+        tips = sample(
+            ((cost, n, n) for n, cost in tree.items() if n != start),
+            0.4 * target,
+            min(12, limit),
+        )
+        for tip, _ in tips:
+            leg = _back(back, tip)[::-1]
+            used = {_edge(u, v) for u, v in pairwise(leg)}
+
+            def returning_cost(u, v, data, used=used):
+                cost = _cost(u, v, data) if offroad else data["length"]
+                return cost * (10 if _edge(u, v) in used else 1)
+
+            tail = nx.bidirectional_dijkstra(G, tip, start, weight=returning_cost)[1]
+            add(leg + tail[1:])
+
     if sum(required.values()) > 1:
         seeds = sorted(candidates, key=candidates.get)
         for path in _complete_stops(G, seeds, required, linked, returning, offroad):

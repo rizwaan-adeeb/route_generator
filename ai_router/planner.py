@@ -414,6 +414,11 @@ class Planner:
         if end:
             destination, offset = area.snap(end)
             offsets.append(offset)
+            starts = [(node, park) for node, park in starts if node != destination]
+            if not starts:
+                raise ValueError(
+                    "Start and finish meet at the same path node. Choose a different finish or a circular walk."
+                )
         linked = {}
         for stop in _verified_stops(area.stops):
             if stop.kind in r.require:
@@ -434,6 +439,7 @@ class Planner:
                 limit=r.limit,
                 seed=r.seed,
                 tolerance_m=r.tolerance_km * 1000,
+                max_repeat=r.max_repeat,
                 required=r.require,
                 linked=linked,
                 offroad=("offroad" in r.prefer or r.max_road_m is not None)
@@ -463,5 +469,8 @@ class Planner:
             offsets,
             [start] + ([end] if end else []),
             rejections,
-            {} if walks else single_changes(area, raw, r, self.terrain, baselines),
+            {}
+            if walks
+            or not rejections.keys() & {"max_ascent", "max_road_m", "max_minutes"}
+            else single_changes(area, raw, r, self.terrain, baselines),
         )

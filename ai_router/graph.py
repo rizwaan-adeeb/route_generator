@@ -13,6 +13,7 @@ from scipy.spatial import cKDTree
 
 project = Transformer.from_crs(4326, 27700, always_xy=True).transform
 unproject = Transformer.from_crs(27700, 4326, always_xy=True).transform
+MAX_NODES = 150_000
 PATHS = {"path", "footway", "bridleway", "pedestrian", "steps", "track", "corridor"}
 ROADS = {
     "trunk",
@@ -263,6 +264,10 @@ class Area:
                     continue
                 for j in (i, i + 1):
                     if ids[j] not in G:
+                        if len(G) >= MAX_NODES:
+                            raise ValueError(
+                                "This area contains too many paths. Try a shorter walk, closer endpoints or a smaller parking radius."
+                            )
                         G.add_node(ids[j], x=lons[j], y=lats[j], xy=xy[j])
                 if G.has_edge(u, v) and G[u][v]["highway"] in PATHS:
                     continue

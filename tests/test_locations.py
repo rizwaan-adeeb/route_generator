@@ -19,14 +19,16 @@ class PlaceTests(unittest.TestCase):
                 ("Watlington", -1, "town"),
                 ("Watlington", -1.2, "farm"),
                 ("Milton", -1.1, "village"),
-                ("Milton", -1.4, "hamlet"),
+                ("MILTON", -1.4, "hamlet"),
+                ("Abingdon", -1.27, "town"),
+                ("Abingdon", -1.271, "suburb"),
             ]:
                 db.execute(
                     "INSERT INTO features VALUES (?,?,?,?,?,?,?)",
                     (name, json.dumps({"place": kind}), x, x, 51.5, 51.5, ""),
                 )
             db.commit()
-            self.assertEqual(place_names(folder), ["Watlington"])
+            self.assertEqual(place_names(folder), ["Abingdon", "Watlington"])
             self.assertEqual(locate(db, "watlington"), (-1, 51.5))
             with self.assertRaisesRegex(ValueError, "Try Watlington"):
                 locate(db, "watligton")

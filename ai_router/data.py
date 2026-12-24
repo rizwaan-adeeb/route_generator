@@ -3,7 +3,7 @@
 import json
 import sqlite3
 import zipfile
-from collections import Counter
+from collections import defaultdict
 from contextlib import closing
 from difflib import get_close_matches
 from pathlib import Path
@@ -150,7 +150,7 @@ def index(folder):
             add(w, [(n.ref, n.lon, n.lat) for n in w.nodes])
     db.executescript(
         "CREATE INDEX label_idx ON features(label COLLATE NOCASE);"
-        "CREATE INDEX postcode_idx ON features(postcode); CREATE INDEX x_idx ON features(x);"
+        "CREATE INDEX postcode_idx ON features(postcode);"
     )
     db.commit()
     db.close()
@@ -167,14 +167,21 @@ def connect(folder):
 PLACES = {"city", "town", "village", "hamlet", "suburb"}
 
 
-def _places(db):
-    rows = db.execute("""SELECT label,tags FROM features
-                         WHERE label<>'' AND tags LIKE '%"place"%'""")
-    names = Counter(
-        label for label, tags in rows if json.loads(tags).get("place") in PLACES
+def _ambiguous(rows):
+    return any(
+        max(r[i] for r in rows) - min(r[i] for r in rows) > span
+        for i, span in enumerate((0.015, 0.01))
     )
-    # Exclude names shared by multiple settlements rather than picking one.
-    return sorted((name for name, n in names.items() if n == 1), key=str.casefold)
+
+
+def _places(db):
+    rows = db.execute("""SELECT label,tags,(x+east)/2,(y+north)/2 FROM features
+                         WHERE label<>'' AND tags LIKE '%"place"%'""")
+    groups = defaultdict(list)
+    for label, tags, x, y in rows:
+        if json.loads(tags).get("place") in PLACES:
+            groups[label.casefold()].append((x, y, label))
+    return [rows[0][2] for _, rows in sorted(groups.items()) if not _ambiguous(rows)]
 
 
 def place_names(folder):
@@ -213,10 +220,7 @@ def locate(db, value):
                 else "Use latitude,longitude."
             )
             raise ValueError(f"No local match for {value!r}. {hint}")
-        if (
-            max(r[0] for r in rows) - min(r[0] for r in rows) > 0.015
-            or max(r[1] for r in rows) - min(r[1] for r in rows) > 0.01
-        ):
+        if _ambiguous(rows):
             raise ValueError(f"Ambiguous location {value!r}. Use latitude,longitude.")
         return tuple(sum(r[i] for r in rows) / len(rows) for i in (0, 1))
     if len(value) != 2:
