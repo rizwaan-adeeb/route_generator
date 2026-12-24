@@ -4,10 +4,24 @@ This is a bounded search, not an exhaustive enumeration. Hard constraints and
 final ranking belong to the caller. Nothing here modifies the input graph.
 """
 
+from collections import Counter
 from heapq import heappop, heappush, nsmallest
 from itertools import pairwise, zip_longest
 from math import atan2, cos, isfinite, pi, radians
 from random import Random
+
+import networkx as nx
+
+from .graph import ROADS
+
+
+def is_road(edge_data):
+    """Road-class highway, including trunks with explicit pedestrian access."""
+    return edge_data.get("highway") in ROADS
+
+
+def _cost(u, v, data):
+    return data["length"] * (3 if is_road(data) else 1)
 
 
 def _edge(u, v):
@@ -31,27 +45,36 @@ def overlap(G, path):
     return repeated / total if total else 0.0
 
 
-def _tree(G, source, cutoff=None):
+def _tree(G, source, cutoff=None, *, offroad=False):
     """Single-parent Dijkstra tree without materialising a path per node."""
-    distance = {source: 0.0}
-    parent = {source: None}
-    queue = [(0.0, source)]
+    return _search(G, [source], cutoff, offroad)[:2]
+
+
+def _search(G, sources, cutoff, offroad, targets=()):
+    distance = dict.fromkeys(sources, 0.0)
+    parent = dict.fromkeys(sources)
+    queue = [(0.0, node) for node in sorted(sources)]
+    costs = distance.copy() if offroad else distance
     while queue:
         cost, u = heappop(queue)
-        if cost != distance[u]:
+        if cost != costs[u]:
             continue
+        if u in targets:
+            return distance, parent, u
         for v, data in G[u].items():
             metres = data["length"]
             if not isfinite(metres) or metres < 0:
                 raise ValueError("Edge length must be finite and nonnegative")
-            new = cost + metres
-            if cutoff is not None and new > cutoff:
+            new = cost + (_cost(u, v, data) if offroad else metres)
+            length = distance[u] + metres
+            if cutoff is not None and length > cutoff:
                 continue
-            if v not in distance or new < distance[v]:
+            if v not in costs or new < costs[v]:
                 parent[v] = u
-                distance[v] = new
+                costs[v] = new
+                distance[v] = length
                 heappush(queue, (new, v))
-    return distance, parent
+    return distance, parent, None
 
 
 def _back(parent, node):
@@ -62,13 +85,84 @@ def _back(parent, node):
     return path
 
 
-def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
+def _complete_stops(G, paths, required, linked, returning, offroad):
+    """Insert missing linked stops, then try joining their nodes directly.
+
+    Nearest-stop searches start anywhere along a seed walk, so detours follow
+    paths even across rivers. Bound the work independently of requested counts.
+    """
+    available = Counter()
+    for counts in linked.values():
+        available.update(counts)
+    if any(available[k] < n for k, n in required.items()):
+        return
+    budget = 32
+    for i, seed in enumerate(paths[:8]):
+        path = list(seed[: len(seed) // 2 + 1] if returning else seed)
+        weight = _cost if offroad and i % 2 == 0 else "length"
+        while budget:
+            visited = set(path)
+            counts = Counter()
+            for node in visited.intersection(linked):
+                counts.update(linked[node])
+            missing = {k for k, n in required.items() if counts[k] < n}
+            if not missing:
+                break
+            targets = {
+                n
+                for n, kinds in linked.items()
+                if n not in visited and not missing.isdisjoint(kinds)
+            }
+            # Stop at the first target extracted from the multi-source heap.
+            budget -= 1
+            _, parents, node = _search(G, visited, None, weight == _cost, targets)
+            if node is None:
+                return
+            spur = _back(parents, node)
+            j = path.index(spur[-1])
+            path[j : j + 1] = spur[::-1] + spur[1:]
+        else:
+            return
+        yield path + path[-2::-1] if returning else path
+        # Shortcuts can turn two separate spurs into a continuous path through
+        # both stops. Preserve their visit order and the requested endpoints.
+        stops = list(dict.fromkeys(n for n in path if n in linked))
+        if len(stops) + 1 > min(10, budget):
+            continue
+        direct = [path[0]]
+        for node in stops + [path[-1]]:
+            if node != direct[-1]:
+                budget -= 1
+                direct.extend(
+                    nx.bidirectional_dijkstra(G, direct[-1], node, weight=weight)[1][1:]
+                )
+                if returning and node == stops[-1]:
+                    yield direct + direct[-2::-1]
+        yield direct + direct[-2::-1] if returning else direct
+
+
+def generate(
+    G,
+    start,
+    kind,
+    target_m,
+    *,
+    end=None,
+    via=(),
+    limit=80,
+    seed=0,
+    required=None,
+    linked=None,
+    offroad=False,
+    tolerance_m=0,
+):
     """Return up to limit node lists, favouring visits to optional via nodes.
 
     Out-and-backs reverse the whole outward leg. For loops, join two branches
     of the start tree across an edge or via a third tree rooted at a waypoint.
-    For open walks, join start and end trees. Additional trees (at most six)
-    let us include POIs that are not on direct routes and vary the loop shape.
+    Open walks join start and end trees. linked maps each graph node to
+    counts of verified POI kinds. required specifies the minimum counts to
+    seek. Filtering against hard constraints remains the caller's job.
     Distances are approximate targets. A targetless open walk always includes
     the shortest path, as does a targeted one, even if longer than requested.
     """
@@ -86,9 +180,12 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
     if limit <= 0:
         return []
     rng = Random(seed)
-    pois = set(via) - {start, end}
+    required = required or {}
+    linked = linked or {}
+    pois = (set(via) | set(linked)) - {start, end}
     # A closed walk has to get back, so no node can be beyond half its length.
-    d, parent = _tree(G, start, None if point else 0.65 * target_m)
+    cutoff = None if point else max(0.65 * target_m, (target_m + tolerance_m) / 2)
+    d, parent = _tree(G, start, cutoff)
     direct = []
     if point:
         if end not in d:
@@ -138,16 +235,22 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
     def add(path):
         if len(path) < 2:
             return
+        if returning:
+            outward = path[: len(path) // 2 + 1]
+            if len(set(outward)) != len(outward):
+                return
         key = tuple(path)
         if circular:
             key = min(key, key[::-1])
         if key in candidates:
             return
         edges = set()
-        length = repeated = 0.0
+        length = repeated = road = 0.0
         for u, v in pairwise(path):
             metres = G[u][v]["length"]
             length += metres
+            if offroad and is_road(G[u][v]):
+                road += metres
             edge = _edge(u, v)
             if edge in edges:
                 repeated += metres
@@ -158,7 +261,14 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
         error = abs(length - target) / target
         penalty = 0.0 if returning or not length else repeated / length
         bonus = 0.20 if not pois.isdisjoint(path) else 0.0
-        candidates[key] = (1, error + penalty - bonus)
+        counts = Counter()
+        if required:
+            for n in set(path).intersection(linked):
+                counts.update(linked[n])
+        candidates[key] = (
+            1 if all(counts[k] >= v for k, v in required.items()) else 2,
+            error + penalty - bonus + (road / length if length else 0),
+        )
 
     # Keep ordinary routes even when no requested POI is nearby or reachable.
     if circular:
@@ -208,7 +318,10 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
             anchors.extend(sample(ordinary, target / 3, 6 - len(anchors)))
         base_loops = list(candidates) if circular and reachable else []
         for anchor, _ in anchors:
-            remaining = 1.3 * target / (2 if returning else 1) - d[anchor]
+            remaining = (
+                max(1.3 * target, target + tolerance_m) / (2 if returning else 1)
+                - d[anchor]
+            )
             if remaining <= 0:
                 continue
             middle, previous = _tree(G, anchor, remaining)
@@ -240,10 +353,41 @@ def generate(G, start, kind, target_m, *, end=None, via=(), limit=80, seed=0):
             for u, _ in sample(options, target, max(12, limit // 2)):
                 outward = prefix + _back(previous, u)[-2::-1]
                 if returning:
-                    if len(set(outward)) != len(outward):
-                        continue
                     add(outward + outward[-2::-1])
                 else:
                     add(outward + _back(to_end, u)[1:])
 
-    return [list(path) for path in sorted(candidates, key=candidates.get)[:limit]]
+    if offroad:
+        # Penalise roads for path choice only. All distance targets and
+        # reported totals still use physical metres, including detours.
+        alt, prev = _tree(G, start, cutoff, offroad=True)
+        if point:
+            add(_back(prev, end)[::-1])
+            tail_dist, tail = _tree(G, end, offroad=True) if reachable else ({}, {})
+            for u, _ in sample(
+                ((alt[u] + tail_dist[u], u, u) for u in reachable), target, limit
+            ):
+                add(_back(prev, u)[::-1] + _back(tail, u)[1:])
+        elif returning:
+            for u, _ in sample(
+                ((2 * cost, u, u) for u, cost in alt.items() if u != start),
+                target,
+                limit,
+            ):
+                leg = _back(prev, u)
+                add(leg[::-1] + leg[1:])
+        else:
+            chords = (
+                (alt[u] + data["length"] + alt[v], u, v)
+                for u in alt
+                for v, data in G[u].items()
+                if u < v and v in alt and prev[u] != v and prev[v] != u
+            )
+            for u, v in sample(chords, target, limit):
+                add(_back(prev, u)[::-1] + _back(prev, v))
+    if sum(required.values()) > 1:
+        seeds = sorted(candidates, key=candidates.get)
+        for path in _complete_stops(G, seeds, required, linked, returning, offroad):
+            add(path)
+    ordered = sorted(candidates, key=candidates.get)
+    return [list(path) for path in ordered[:limit]]

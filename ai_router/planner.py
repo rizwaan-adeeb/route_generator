@@ -10,7 +10,7 @@ from pathlib import Path
 from .data import connect, locate
 from .elevation import Terrain, profile
 from .graph import PATHS, PAVED, POIS, Area, project
-from .routing import generate, overlap
+from .routing import generate, is_road, overlap
 
 SETTINGS = {
     "woodland",
@@ -46,6 +46,7 @@ class Request:
     avoid: tuple = ()
     limit: int = 80
     seed: int = 0
+    max_road_m: float | None = None
 
     def validate(self):
         if self.kind not in ("circular", "out-and-back", "point-to-point"):
@@ -59,6 +60,7 @@ class Request:
             "max_ascent",
             "max_grade",
             "max_minutes",
+            "max_road_m",
             "tolerance_km",
             "radius_km",
             "max_repeat",
@@ -108,6 +110,8 @@ class Walk:
     reasons: list
     warnings: list
     edges: set
+    road_km: float = 0.0
+    longest_road_m: float = 0.0
 
     def summary(self):
         physical = (
@@ -126,6 +130,7 @@ class Result:
     searched: int
     offsets: list
     requested: list
+    rejections: dict = field(default_factory=dict)
 
     def export(self, folder):
         from .render import export
@@ -135,7 +140,28 @@ class Result:
         return export(self, Path(folder))
 
 
-def analyse(area, path, request, terrain, parking, baseline=None):
+def _roads(edges, circular):
+    total = longest = run = 0.0
+    first = None
+    for edge in edges:
+        if is_road(edge):
+            total += edge["length"]
+            run += edge["length"]
+            longest = max(longest, run)
+        else:
+            if first is None:
+                first = run
+            run = 0.0
+    if circular and first is not None:
+        longest = max(longest, first + run)
+    return total / 1000, longest
+
+
+def analyse(area, path, request, terrain, parking, baseline=None, rejections=None):
+    def reject(reason):
+        if rejections is not None:
+            rejections[reason] = rejections.get(reason, 0) + 1
+
     G = area.G
     edges = [G[u][v] for u, v in pairwise(path)]
     length = sum(e["length"] for e in edges)
@@ -143,10 +169,20 @@ def analyse(area, path, request, terrain, parking, baseline=None):
     if not length or (
         request.km and abs(km - request.km) > request.tolerance_km + 1e-9
     ):
-        return
+        return reject("distance")
+    if (
+        baseline
+        and not request.require
+        and request.max_road_m is None
+        and km > 1.5 * baseline
+    ):
+        return reject("detour")
     repeat = overlap(G, path)
     if request.kind == "circular" and repeat > request.max_repeat:
-        return
+        return reject("max_repeat")
+    road_km, longest_road_m = _roads(edges, request.kind == "circular")
+    if request.max_road_m is not None and longest_road_m > request.max_road_m:
+        return reject("max_road_m")
     visited = set(path)
     stops = [
         s
@@ -155,7 +191,7 @@ def analyse(area, path, request, terrain, parking, baseline=None):
     ]
     verified = Counter(s.kind for s in stops if s.linked)
     if any(verified[k] < v for k, v in request.require.items()):
-        return
+        return reject("require")
     xy = [G.nodes[n]["xy"] for n in path]
     d, z, up, down, grade = profile(xy, terrain)
     minutes = 12 * km + up / 10 if up is not None else None
@@ -168,15 +204,16 @@ def analyse(area, path, request, terrain, parking, baseline=None):
         if minutes <= 210 and up <= 450
         else "hard"
     )
-    for observed, cap in [
-        (up, request.max_ascent),
-        (grade, request.max_grade),
-        (minutes, request.max_minutes),
+    for observed, key in [
+        (up, "max_ascent"),
+        (grade, "max_grade"),
+        (minutes, "max_minutes"),
     ]:
+        cap = getattr(request, key)
         if cap is not None and (observed is None or observed > cap):
-            return
+            return reject(key)
     if request.difficulty and difficulty != request.difficulty:
-        return
+        return reject("difficulty")
     surfaces = Counter()
     values = Counter()
     for e in edges:
@@ -265,6 +302,8 @@ def analyse(area, path, request, terrain, parking, baseline=None):
         reasons,
         warnings,
         {tuple(sorted(e)) for e in pairwise(path)},
+        road_km,
+        longest_road_m,
     )
 
 
@@ -335,7 +374,11 @@ class Planner:
         if end:
             destination, offset = area.snap(end)
             offsets.append(offset)
-        via = {s.node for s in area.stops if s.linked and s.kind in r.require}
+        linked = {}
+        for stop in area.stops:
+            if stop.linked and stop.offset <= 40 and stop.kind in r.require:
+                linked.setdefault(stop.node, Counter())[stop.kind] += 1
+        via = set(linked)
         if not via:
             via = {s.node for s in area.stops if s.kind in r.prefer and s.offset <= 40}
         raw = []
@@ -350,24 +393,27 @@ class Planner:
                 via=via,
                 limit=r.limit,
                 seed=r.seed,
+                tolerance_m=r.tolerance_km * 1000,
+                required=r.require,
+                linked=linked,
+                offroad=("offroad" in r.prefer or r.max_road_m is not None)
+                and "roads" not in r.avoid,
             )
             if paths and end and not r.km:
                 baselines[n] = (
                     sum(area.G[u][v]["length"] for u, v in pairwise(paths[0])) / 1000
                 )
-                if not r.require:
-                    paths = [
-                        p
-                        for p in paths
-                        if sum(area.G[u][v]["length"] for u, v in pairwise(p))
-                        <= 1500 * baselines[n]
-                    ]
             raw.extend((path, park) for path in paths)
         area.surroundings([p for p, _ in raw])
+        rejections = {}
         walks = [
             w
             for p, park in raw
-            if (w := analyse(area, p, r, self.terrain, park, baselines.get(p[0])))
+            if (
+                w := analyse(
+                    area, p, r, self.terrain, park, baselines.get(p[0]), rejections
+                )
+            )
         ]
         return Result(
             r,
@@ -376,4 +422,5 @@ class Planner:
             len(raw),
             offsets,
             [start] + ([end] if end else []),
+            rejections,
         )
