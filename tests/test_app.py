@@ -45,7 +45,7 @@ class FormTests(TestCase):
     def test_guidance(self):
         planner = Mock()
         planner.plan.return_value = SimpleNamespace(
-            walks=[], rejections={"max_road_m": 3}, searched=3
+            walks=[], rejections={"max_road_m": 3}, searched=3, alternatives={}
         )
         with self.assertRaisesRegex(ValueError, "continuous road walking"):
             report(planner, FORM)

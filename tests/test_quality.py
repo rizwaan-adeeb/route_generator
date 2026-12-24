@@ -210,3 +210,29 @@ class QualityTests(unittest.TestCase):
             result = planner.plan(r)
             self.assertTrue(result.walks)
             self.assertTrue(all({4, 5}.issubset(w.path) for w in result.walks))
+
+
+class RecoveryTests(unittest.TestCase):
+    def test_suggestions_are_independent_and_complete(self):
+        from ai_router.planner import single_changes
+
+        g = network((0, 1, 100.3), (1, 2, 100), (2, 0, 100))
+        g[0][1]["highway"] = "residential"
+        area = SimpleNamespace(
+            G=g, stops=[], land={}, radius=5000, centre=(0, 0), barriers={}
+        )
+        t = Mock()
+        t.heights = lambda pts: np.ones(len(pts))
+        raw = [([0, 1, 2, 0], None)]
+        r = Request("A", km=0.3, max_road_m=50, max_minutes=5)
+        self.assertEqual(single_changes(area, raw, r, t, {}), {"max_road_m": 101})
+        self.assertEqual(r.max_road_m, 50)
+        r.max_minutes = 2
+        self.assertEqual(single_changes(area, raw, r, t, {}), {})
+        r.max_road_m = 101
+        self.assertEqual(single_changes(area, raw, r, t, {}), {"max_minutes": 4})
+        r.require = {"pub": 1}
+        self.assertEqual(single_changes(area, raw, r, t, {}), {})
+        r.require = {}
+        t.heights = lambda pts: np.full(len(pts), np.nan)
+        self.assertEqual(single_changes(area, raw, r, t, {}), {})

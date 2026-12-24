@@ -86,7 +86,7 @@ iframe{width:100%;height:80vh;min-height:650px;border:1px solid var(--line);bord
 <div id="message" role="status" aria-live="polite"></div>
 <progress hidden aria-label="Searching for walks"></progress>
 <section id="results" hidden>
-<div class="actions"><h2 tabindex="-1">Your walks</h2><div class="row"><button id="edit">Edit search</button><a id="save" download="walks.html">Save offline map ↓</a></div></div>
+<div class="actions"><h2 tabindex="-1">Your walks</h2><div class="row"><button id="edit">Edit search</button><a id="save" download="walks.html">Save all walks ↓</a></div></div>
 <iframe title="Walking routes and GPX downloads" sandbox="allow-scripts allow-downloads"></iframe>
 </section>
 <datalist id="places">@@PLACES@@</datalist>
@@ -111,8 +111,8 @@ function sync(){
   fields.radius_km.disabled=fields.radius_km.parentElement.hidden=!parking;
   fields.km.required=!open;fields.km.max=open?'12':'20';
   fields.tolerance_km.disabled=fields.tolerance_km.parentElement.hidden=!fields.km.value;
-  $('#kindHint').textContent=open?'Choose places within 8.5 km of each other.':fields.kind.value==='circular'?'Return on a different path where possible.':'Retrace your steps to the start.';
-  $('#distanceHint').textContent=open?'Leave blank for a direct walk.':'Total distance including the return.';
+  $('#kindHint').textContent=open?'Within 8.5 km straight line. Target up to 12 km.':fields.kind.value==='circular'?'Return on a different path where possible.':'Retrace your steps to the start.';
+  $('#distanceHint').textContent=open?'Leave blank to favour shorter walks.':'Total distance including the return.';
 }
 function clearResult(){
   results.hidden=true;frame.removeAttribute('srcdoc');message.textContent='';
@@ -134,10 +134,22 @@ form.onsubmit=async event=>{
   clearResult();const body=new URLSearchParams(new FormData(form));
   $('#inputs').disabled=$('#submit').disabled=true;
   $('progress').hidden=false;message.dataset.error='false';
-  message.textContent='Checking paths, climbs and stops. This can take a minute or more.';
+  message.textContent='Checking paths, climbs and stops. Longer walks and city searches can take a minute or more.';
   try{
     const response=await fetch('/plan',{method:'POST',body});
     const page=await response.text();
+    if(!response.ok && response.headers.get('content-type')?.includes('application/json')){
+      const {message:text,alternatives}=JSON.parse(page);
+      message.dataset.error='true';message.textContent=text;
+      const labels={max_road_m:'m continuous road',max_ascent:'m ascent',max_minutes:'minutes'};
+      for(const [key,value] of Object.entries(alternatives)){
+        const button=document.createElement('button');
+        button.type='button';button.textContent='Retry with '+value+' '+labels[key];
+        button.onclick=()=>{fields[key].value=value;if(fields[key].closest('details'))$('details').open=true;form.requestSubmit()};
+        message.append(' ',button);
+      }
+      message.scrollIntoView({block:'nearest'});return;
+    }
     if(!response.ok)throw new Error(page);
     $('#save').href=URL.createObjectURL(new Blob([page],{type:'text/html;charset=utf-8'}));
     frame.srcdoc=page;results.hidden=false;form.hidden=true;message.textContent='';

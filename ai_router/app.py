@@ -1,5 +1,6 @@
 """Small, offline, loopback-only front end. Run with python -m ai_router.app."""
 
+import json
 import threading
 import webbrowser
 from collections import Counter
@@ -27,6 +28,12 @@ REASONS = {
     "difficulty": "difficulty",
     "detour": "excessive detour",
 }
+
+
+class NoMatches(ValueError):
+    def __init__(self, message, alternatives):
+        super().__init__(message)
+        self.alternatives = alternatives
 
 
 def parse_request(body):
@@ -107,8 +114,16 @@ def report(planner, body):
             causes = ", ".join(
                 f"{REASONS.get(k, 'another filter')} ({n})" for k, n in frequencies
             )
-            raise ValueError(
-                f"No match among {result.searched} candidates. Main reasons were {causes}. Try changing one limit or making a required stop optional."
+            limits = {"max_road_m": 20000, "max_ascent": 5000, "max_minutes": 1440}
+            changes = {k: v for k, v in result.alternatives.items() if v <= limits[k]}
+            tip = (
+                "Each change below worked on its own for at least one candidate."
+                if changes
+                else "Try changing one limit or making a required stop optional."
+            )
+            raise NoMatches(
+                f"No match among {result.searched} candidates. First failed checks included {causes}. {tip}",
+                changes,
             )
         raise ValueError(
             "No route found within the search limit. Try another start or change the distance."
@@ -178,6 +193,12 @@ class Handler(BaseHTTPRequestHandler):
             )
         try:
             page = report(self.server.planner, body)
+        except NoMatches as exc:
+            return self.reply(
+                422,
+                json.dumps({"message": str(exc), "alternatives": exc.alternatives}),
+                "application/json",
+            )
         except ValueError as exc:
             return self.reply(422, str(exc))
         except (OSError, DatabaseError, RuntimeError):

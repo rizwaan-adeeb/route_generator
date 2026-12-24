@@ -2,9 +2,9 @@
 
 from collections import Counter
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
-from math import dist, isfinite
+from math import ceil, dist, inf, isfinite
 from pathlib import Path
 
 from .data import connect, locate
@@ -131,6 +131,7 @@ class Result:
     offsets: list
     requested: list
     rejections: dict = field(default_factory=dict)
+    alternatives: dict = field(default_factory=dict)
 
     def export(self, folder):
         from .render import export
@@ -317,6 +318,35 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
     )
 
 
+def single_changes(area, raw, request, terrain, baselines):
+    """Prove each proposed cap using one whole walk, never a mix of routes."""
+    keys = {
+        "max_road_m": "longest_road_m",
+        "max_ascent": "ascent",
+        "max_minutes": "minutes",
+    }
+    caps = {k: getattr(request, k) for k in keys if getattr(request, k) is not None}
+    if not caps:
+        return {}
+    # Preserve whether a road cap was requested (this affects directness).
+    # Even an unlimited numeric cap rejects missing terrain measurements.
+    probe = replace(request, **dict.fromkeys(caps, inf))
+    best = {}
+    for path, park in raw:
+        walk = analyse(area, path, probe, terrain, park, baselines.get(path[0]))
+        if walk is None:
+            continue
+        missed = [
+            (k, getattr(walk, keys[k]))
+            for k, cap in caps.items()
+            if getattr(walk, keys[k]) > cap
+        ]
+        if len(missed) == 1:
+            key, value = missed[0]
+            best[key] = min(best.get(key, inf), ceil(value))
+    return best
+
+
 def diverse(G, walks, number):
     chosen = []
     for w in sorted(walks, key=lambda w: (-w.score, w.km)):
@@ -433,4 +463,5 @@ class Planner:
             offsets,
             [start] + ([end] if end else []),
             rejections,
+            {} if walks else single_changes(area, raw, r, self.terrain, baselines),
         )
