@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan a walk · Oxfordshire</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#183d31;--green:#18593e;--line:#c9d4c6;--paper:#faf9f3;--muted:#506a5f}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:1170px;margin:auto;padding:30px 4%}
+header,.row,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.actions{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:17px}
+.brand,legend,.kicker{font-size:12px;letter-spacing:1.6px;font-weight:750;text-transform:uppercase}
+.brand{display:flex;align-items:center;gap:10px}
+main header small:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#37865d;margin-right:7px}
+h1,h2{font:normal clamp(39px,6vw,68px)/1.08 Georgia;letter-spacing:-.04em;margin:24px 0 11px}
+h2{font-size:32px;margin:0}
+p{margin:0 0 20px}
+small,.hint{font-size:14px;font-weight:400;color:var(--muted);display:block}
+fieldset{padding:0;margin:0;border:none;min-width:0}
+legend{margin-bottom:12px;padding:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px 24px}
+.grid>*{min-width:0}
+.panel{margin:23px 0 16px;border:1px solid var(--line);border-radius:19px;background:#fffefa;padding:clamp(17px,3vw,30px)}
+.panel>fieldset+fieldset,.panel>details{padding-top:20px;margin-top:22px;border-top:1px solid var(--line)}
+label,summary{font-size:15px;font-weight:600}
+summary{cursor:pointer}
+input,select,button,a{font:inherit;color:inherit}
+input:not([type=checkbox]),select{display:block;background:white;padding:11px 12px;border:1px solid #9bb0a0;border-radius:9px;width:100%;font-size:16px;margin:6px 0 4px;font-weight:450;min-height:47px}
+select{cursor:pointer}
+input[type=checkbox]{accent-color:var(--green);margin:0;width:16px;height:16px;flex-shrink:0}
+button,a,.choices label{background:#fffefa;display:inline-flex;align-items:center;justify-content:center;font-weight:600;gap:8px;font-size:14px;text-decoration:none;cursor:pointer;border:1px solid var(--line);padding:10px 15px;border-radius:30px;min-height:42px}
+.choices{gap:8px}
+.choices label:has(:checked){border-color:#5f9577;background:#e6f1e5}
+button:hover,a:hover,.choices label:hover{border-color:var(--green)}
+:focus-visible{outline:3px solid #b84c1b;outline-offset:4px}
+button[type=submit],a{background:var(--green);color:white;padding:14px 23px;font-size:16px}
+button[type=submit]:hover,a:hover{background:#103b2a}
+button:disabled{cursor:wait}
+#message{border-radius:12px;padding:15px;background:#e4eddc;margin:16px 0}
+#message[data-error=true]{background:#fbe8da;color:#873812}
+#message:empty,[hidden]{display:none!important}
+details .hint{margin-top:8px}
+details fieldset,.limits{margin-top:20px}
+progress{width:100%;accent-color:var(--green)}
+#results{padding:22px 0}
+iframe{width:100%;height:80vh;min-height:650px;border:1px solid var(--line);border-radius:14px;margin-top:18px;background:var(--paper)}
+@media(max-width:680px){main{padding:18px 5%}.grid{grid-template-columns:1fr;gap:13px}.row{gap:7px}.actions button[type=submit]{width:100%}.kicker{width:100%}.choices label{padding:9px 11px}header small{font-size:12px}}
+</style></head>
+<body><main>
+<header><span class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#18593e"/><path d="M5 23L13 9L18 18L22 12L28 23" fill="none" stroke="#ecf7df" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="7" r="2.4" fill="#efb56c"/></svg>AI Router</span><small>Oxfordshire · Offline</small></header>
+<form id="plan">
+<fieldset id="inputs">
+<h1>Plan a walk</h1>
+<p>Choose a starting point and compare up to three walks. Save a map or take a GPX track with you.</p>
+<div class="row"><span class="kicker">Try a walk</span>
+<button type="button" data-preset="circular">Watlington loop · 8 km</button>
+<button type="button" data-preset="out-and-back">Out and back · 5 km</button>
+<button type="button" data-preset="point-to-point">Watlington to Pyrton</button></div>
+<div class="panel">
+<fieldset><legend>Route</legend>
+<div class="grid">
+<label>Start<input required name="start" list="places" maxlength="120" value="Watlington"><small>Town, postcode or latitude,longitude</small></label>
+<label>Walk type<select name="kind"><option value="circular">Circular</option><option value="out-and-back">Out and back</option><option value="point-to-point">Point to point</option></select><small id="kindHint"></small></label>
+<label hidden>Finish<input name="end" placeholder="Pyrton" list="places" maxlength="120" disabled></label>
+<label>Target distance (km)<input type="number" name="km" min="0.5" max="20" step="any" value="8" required placeholder="Use the direct route"><small id="distanceHint"></small></label>
+<label>Maximum ascent (m)<input type="number" name="max_ascent" min="0" max="5000" value="300" placeholder="Any climb"></label>
+<label>Starting point<select name="parking"><option value="none">Walk from my start</option><option value="any" selected>Find nearby parking</option><option value="free">Only parking marked free</option></select></label>
+<label>Parking search radius (km)<input type="number" name="radius_km" value="1.2" min="0.1" max="5" step="any" required></label>
+</div></fieldset>
+<fieldset><legend>Prefer along the way</legend><div class="row choices" id="prefer"></div></fieldset>
+<details><summary>Limits, required stops and paths to avoid</summary>
+<div class="grid limits">
+<label>Distance tolerance (± km)<input name="tolerance_km" type="number" value="1" min=".1" max="3" step="any" required></label>
+<label>Maximum walking time (min)<input name="max_minutes" type="number" min="1" max="1440" placeholder="Excludes breaks"></label>
+<label>Longest continuous road section (m)<input name="max_road_m" type="number" min="0" max="20000" placeholder="No limit"><small>Based on mapped road types. Footways may run beside roads.</small></label>
+</div>
+<fieldset><legend>Required stops</legend><div class="row choices" id="require"></div><small class="hint">Only stops connected to a mapped path qualify. Choose a preference instead if nearby is enough.</small></fieldset>
+<fieldset><legend>Avoid</legend><div class="row choices" id="avoid"></div><small class="hint">Missing map tags can hide barriers or restrictions. Check local signs and access.</small></fieldset>
+</details></div>
+</fieldset>
+<div class="actions"><button type="submit" id="submit">Find walks →</button><small>Searches stay on this computer. Keep the launcher open.</small></div>
+</form>
+<div id="message" role="status" aria-live="polite"></div>
+<progress hidden aria-label="Searching for walks"></progress>
+<section id="results" hidden>
+<div class="actions"><h2 tabindex="-1">Your walks</h2><div class="row"><button id="edit">Edit search</button><a id="save" download="walks.html">Save offline map ↓</a></div></div>
+<iframe title="Walking routes and GPX downloads" sandbox="allow-scripts allow-downloads"></iframe>
+</section>
+<datalist id="places">@@PLACES@@</datalist>
+<noscript>Enable JavaScript in this browser to use the local planner.</noscript>
+</main><script>
+const $=selector=>document.querySelector(selector), form=$('#plan'), fields=form.elements;
+const results=$('#results'), message=$('#message'), frame=$('iframe');
+function choices(group,labels,checked=[]){
+  for (const [key,text] of Object.entries(labels)){
+    const label=document.createElement('label'), box=document.createElement('input');
+    box.type='checkbox';box.name=group;box.value=key;box.defaultChecked=checked.includes(key);
+    label.append(box,text);$('#'+group).append(label);
+  }
+}
+const stops={viewpoint:'Viewpoint',pub:'Pub',cafe:'Café',bench:'Bench',toilets:'Toilets',picnic_site:'Picnic spot',drinking_water:'Drinking water'};
+choices('prefer',{woodland:'Woodland',offroad:'More footpaths',water:'By water',countryside:'Countryside',flat:'Flatter terrain',...stops},['woodland','offroad','viewpoint']);
+choices('require',stops);
+choices('avoid',{stiles:'Stiles and kissing gates',steps:'Steps',roads:'Roads',soft:'Soft surfaces',unpaved:'Unpaved or unknown surfaces',dogs_restricted:'Posted dog restrictions'});
+function sync(){
+  const open=fields.kind.value==='point-to-point', parking=fields.parking.value!=='none';
+  fields.end.disabled=fields.end.parentElement.hidden=!open;fields.end.required=open;
+  fields.radius_km.disabled=fields.radius_km.parentElement.hidden=!parking;
+  fields.km.required=!open;fields.km.max=open?'12':'20';
+  fields.tolerance_km.disabled=fields.tolerance_km.parentElement.hidden=!fields.km.value;
+  $('#kindHint').textContent=open?'Choose places within 8.5 km of each other.':fields.kind.value==='circular'?'Return on a different path where possible.':'Retrace your steps to the start.';
+  $('#distanceHint').textContent=open?'Leave blank for a direct walk.':'Total distance including the return.';
+}
+function clearResult(){
+  results.hidden=true;frame.removeAttribute('srcdoc');message.textContent='';
+  if($('#save').hasAttribute('href')){URL.revokeObjectURL($('#save').href);$('#save').removeAttribute('href')}
+}
+function preset(kind){
+  form.reset();clearResult();$('details').open=false;fields.kind.value=kind;
+  if(kind!=='circular'){fields.parking.value='none';fields.max_ascent.value='';fields.km.value=kind==='point-to-point'?'':'5'}
+  if(kind==='point-to-point')fields.end.value='Pyrton';
+  sync();fields.start.focus();
+}
+document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>preset(b.dataset.preset));
+form.oninput=()=>{clearResult();sync()};
+fields.kind.onchange=()=>{fields.km.value=fields.kind.value==='point-to-point'?'':fields.km.value||'8';sync()};
+form.addEventListener('invalid',e=>{if(e.target.closest('details'))$('details').open=true},true);
+$('#edit').onclick=()=>{clearResult();form.hidden=false;fields.start.focus()};
+form.onsubmit=async event=>{
+  event.preventDefault();if($('#inputs').disabled)return;
+  clearResult();const body=new URLSearchParams(new FormData(form));
+  $('#inputs').disabled=$('#submit').disabled=true;
+  $('progress').hidden=false;message.dataset.error='false';
+  message.textContent='Checking paths, climbs and stops. This can take a minute or more.';
+  try{
+    const response=await fetch('/plan',{method:'POST',body});
+    const page=await response.text();
+    if(!response.ok)throw new Error(page);
+    $('#save').href=URL.createObjectURL(new Blob([page],{type:'text/html;charset=utf-8'}));
+    frame.srcdoc=page;results.hidden=false;form.hidden=true;message.textContent='';
+    $('h2').focus();window.scrollTo(0,0);
+  }catch(error){
+    message.dataset.error='true';
+    message.textContent=error instanceof TypeError?'The planner is offline. Reopen the launcher and try again.':error.message;
+    message.scrollIntoView({block:'nearest'});
+  }finally{$('#inputs').disabled=$('#submit').disabled=false;$('progress').hidden=true}
+};
+sync();
+</script></body></html>
