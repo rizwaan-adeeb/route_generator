@@ -151,9 +151,17 @@ class Stop:
     offset: float
     linked: bool
     tags: dict
+    coastal: bool = False
+
+
+DISTANCES = {"coast": 250, "beach": 50, "water": 50}
 
 
 def terrain_kind(t):
+    if t.get("natural") == "coastline":
+        return "coast"
+    if t.get("natural") == "beach":
+        return "beach"
     if t.get("landuse") == "forest" or t.get("natural") == "wood":
         return "woodland"
     if t.get("natural") == "water" or t.get("waterway") in (
@@ -193,14 +201,23 @@ class Area:
             tuple(map(float, (east, west, north, south))),
         )
         self.G = G = nx.Graph()
-        self.land = {"woodland": [], "water": [], "urban": [], "countryside": []}
+        self.land = {
+            name: []
+            for name in ("woodland", "water", "urban", "countryside", "coast", "beach")
+        }
+        self._accessible_beaches = []
+        tidal_nodes = set()
+        tidal_edges = set()
         self.labels = []
         pending = []
         banned = set()
         self.barriers = {}
         for ident, raw, coords in rows:
             t = json.loads(raw)
+            tidal = t.get("tidal") in ("yes", "true", "1")
             if ident > 0:
+                if tidal:
+                    tidal_nodes.add(ident)
                 if blocked(t) or (
                     "stiles" in avoid
                     and STILES.intersection(t.get("barrier", "").split(";"))
@@ -231,11 +248,13 @@ class Area:
             if land and len(xy) >= 2:
                 shape = (
                     sh.Polygon(xy)
-                    if len(xy) > 3 and ids[0] == ids[-1]
+                    if land != "coast" and len(xy) > 3 and ids[0] == ids[-1]
                     else sh.LineString(xy)
                 )
-                if shape.is_valid and (shape.area or land == "water"):
+                if shape.is_valid and (shape.area or land in DISTANCES):
                     self.land[land].append(shape)
+                    if land == "beach" and not blocked(t):
+                        self._accessible_beaches.append(shape)
             if (
                 poi
                 and not blocked(t)
@@ -269,12 +288,15 @@ class Area:
                                 "This area contains too many paths. Try a shorter walk, closer endpoints or a smaller parking radius."
                             )
                         G.add_node(ids[j], x=lons[j], y=lats[j], xy=xy[j])
+                if tidal:
+                    tidal_edges.add((u, v))
                 if G.has_edge(u, v) and G[u][v]["highway"] in PATHS:
                     continue
                 G.add_edge(
                     u,
                     v,
                     length=length,
+                    tidal=False,
                     highway=h,
                     surface=surface,
                     name=t.get("name", ""),
@@ -282,6 +304,14 @@ class Area:
                     bridge=t.get("bridge", "no") != "no",
                     tunnel=t.get("tunnel", "no") != "no",
                 )
+        # A tidal node may arrive after its ways. Keep warnings when parallel
+        # OSM ways share a segment and the graph selects only one of them.
+        tidal_edges.update(G.edges(tidal_nodes))
+        if "tidal" in avoid:
+            G.remove_edges_from(tidal_edges)
+        else:
+            for edge in tidal_edges:
+                G.edges[edge]["tidal"] = True
         G.remove_nodes_from(banned)
         G.remove_nodes_from(list(nx.isolates(G)))
         if not G:
@@ -291,6 +321,7 @@ class Area:
         self.nodes = list(G)
         self.tree = cKDTree([G.nodes[n]["xy"] for n in self.nodes])
         self.stops = []
+        coast = sh.STRtree(self.land["coast"])
         for kind, t, ids, xy in pending:
             # Only shared nodes or paths inside a mapped area count as verified graph connections.
             linked = [n for n in ids if n in G]
@@ -327,6 +358,14 @@ class Area:
                         offset,
                         bool(linked),
                         t,
+                        coastal=kind == "viewpoint"
+                        and bool(
+                            coast.query(
+                                sh.Point(centre),
+                                predicate="dwithin",
+                                distance=DISTANCES["coast"],
+                            ).size
+                        ),
                     )
                 )
 
@@ -340,9 +379,22 @@ class Area:
 
     def surroundings(self, paths):
         # Sample only the edges used by candidates. Split long segments into <=25 m pieces.
-        edges = {tuple(sorted(edge)) for p in paths for edge in pairwise(p)}
+        edges = list({tuple(sorted(edge)) for p in paths for edge in pairwise(p)})
         if not edges:
             return
+        contacts = set()
+        if self._accessible_beaches:
+            segments = sh.linestrings(
+                [[self.G.nodes[n]["xy"] for n in edge] for edge in edges]
+            )
+            contacts.update(
+                sh.STRtree(self._accessible_beaches).query(
+                    segments, predicate="intersects"
+                )[0]
+            )
+        for i, edge in enumerate(edges):
+            e = self.G.edges[edge]
+            e["beach_contact"] = i in contacts and not (e["bridge"] or e["tunnel"])
         samples = []
         counts = []
         for u, v in edges:
@@ -361,7 +413,7 @@ class Area:
             hit = np.zeros(len(samples))
             if shapes:
                 i, _ = sh.STRtree(shapes).query(
-                    points, predicate="dwithin", distance=50 if name == "water" else 10
+                    points, predicate="dwithin", distance=DISTANCES.get(name, 10)
                 )
                 hit[i] = 1
             fractions = np.add.reduceat(hit, np.cumsum([0] + counts[:-1])) / counts
