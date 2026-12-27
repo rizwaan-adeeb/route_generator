@@ -4,6 +4,7 @@ This is a bounded search, not an exhaustive enumeration. Hard constraints and
 final ranking belong to the caller. Nothing here modifies the input graph.
 """
 
+from bisect import bisect_left
 from collections import Counter
 from heapq import heappop, heappush, nsmallest
 from itertools import pairwise, zip_longest
@@ -156,6 +157,7 @@ def generate(
     offroad=False,
     tolerance_m=0,
     max_repeat=None,
+    distance_ceiling=False,
 ):
     """Return up to limit node lists, favouring visits to optional via nodes.
 
@@ -164,7 +166,8 @@ def generate(
     Open walks join start and end trees. linked maps each graph node to
     counts of verified POI kinds. required specifies the minimum counts to
     seek. Filtering against hard constraints remains the caller's job.
-    Distances are approximate targets. A targetless open walk always includes
+    In distance_ceiling mode a returning walk samples shorter distances too,
+    leaving time for climbs. A targetless open walk always includes
     the shortest path, as does a targeted one, even if longer than requested.
     """
     circular = kind == "circular"
@@ -174,6 +177,8 @@ def generate(
         raise ValueError("Unknown walk kind")
     if start not in G or (point and end not in G):
         raise ValueError("Start and any required destination must be graph nodes")
+    if point and distance_ceiling:
+        raise ValueError("Distance ceiling sampling requires a returning walk")
     if target_m is None and not point:
         raise ValueError("A target distance is required for a returning walk")
     if target_m is not None and (not isfinite(target_m) or target_m <= 0):
@@ -186,6 +191,8 @@ def generate(
     pois = (set(via) | set(linked)) - {start, end}
     # A closed walk has to get back, so no node can be beyond half its length.
     cutoff = None if point else max(0.65 * target_m, (target_m + tolerance_m) / 2)
+    if distance_ceiling:
+        cutoff = target_m / 2
     d, parent = _tree(G, start, cutoff)
     direct = []
     if point:
@@ -204,20 +211,26 @@ def generate(
     x_scale = cos(radians(origin["y"]))
     offset = rng.random()
     sectors = {}
+    # Sample paths from shorter to near-flat-limit distances in a single
+    # set of search trees. Reserve slots for shorter walks on steep terrain.
+    bands = (
+        [target * f for f in (0.40, 0.60, 0.75, 0.85, 0.93)] if distance_ceiling else []
+    )
+    by_length = {}
 
     def sample(options, goal, count):
         """Choose near-target waypoints in a mix of directions around start."""
-        groups = [[] for _ in range(12)]
+        spread = bands if goal == target else []
+        groups = [[] for _ in range(12 * (1 + len(spread)))]
         for length, u, v in options:
             if u not in sectors:
                 node = G.nodes[u]
                 angle = atan2(
                     node["y"] - origin["y"], (node["x"] - origin["x"]) * x_scale
                 )
-                sectors[u] = int((angle / (2 * pi) + 1 + offset) * len(groups)) % len(
-                    groups
-                )
-            groups[sectors[u]].append((abs(length - goal), rng.random(), u, v))
+                sectors[u] = int((angle / (2 * pi) + 1 + offset) * 12) % 12
+            index = sectors[u] + 12 * bisect_left(spread, length)
+            groups[index].append((abs(length - goal), rng.random(), u, v))
         groups = [nsmallest(count, group) for group in groups]
         groups.sort(key=lambda group: group[0] if group else (float("inf"),))
         chosen = []
@@ -269,6 +282,9 @@ def generate(
         # Reserve the evaluation budget for routes that can still pass. Otherwise
         # a short off-road spur can crowd out a usable circular walk.
         in_range = target_m is None or abs(length - target) <= tolerance_m + 1e-6
+        if distance_ceiling:
+            in_range = length <= target + 1e-6
+            by_length[key] = bisect_left(bands, length)
         valid_loop = not circular or max_repeat is None or penalty <= max_repeat
         complete = all(counts[k] >= v for k, v in required.items())
         candidates[key] = (
@@ -324,10 +340,10 @@ def generate(
             anchors.extend(sample(ordinary, target / 3, 6 - len(anchors)))
         base_loops = list(candidates) if circular and reachable else []
         for anchor, _ in anchors:
-            remaining = (
-                max(1.3 * target, target + tolerance_m) / (2 if returning else 1)
-                - d[anchor]
+            upper = (
+                target if distance_ceiling else max(1.3 * target, target + tolerance_m)
             )
+            remaining = upper / (2 if returning else 1) - d[anchor]
             if remaining <= 0:
                 continue
             middle, previous = _tree(G, anchor, remaining)
@@ -416,4 +432,16 @@ def generate(
         for path in _complete_stops(G, seeds, required, linked, returning, offroad):
             add(path)
     ordered = sorted(candidates, key=candidates.get)
+    if distance_ceiling and len(ordered) > limit:
+        # Interleave length bands within each feasibility tier. Hard stop
+        # requirements and repeat limits still take priority over diversity.
+        counts = Counter()
+
+        def priority(path):
+            tier = candidates[path][0]
+            key = (tier, by_length[path])
+            counts[key] += 1
+            return tier, counts[key]
+
+        ordered.sort(key=priority)
     return [list(path) for path in ordered[:limit]]

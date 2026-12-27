@@ -47,14 +47,44 @@ class Request:
     limit: int = 80
     seed: int = 0
     max_road_m: float | None = None
+    total_minutes: int | None = None
+    speed_kmh: int = 5
+    break_minutes: int = 0
 
     def validate(self):
         if self.kind not in ("circular", "out-and-back", "point-to-point"):
             raise ValueError("Unknown walk type")
         if (self.kind == "point-to-point") != (self.end is not None):
             raise ValueError("Supply a destination for point-to-point only.")
-        if self.km is None and self.end is None:
-            raise ValueError("Returning walks need a target in km.")
+        if self.total_minutes is not None:
+            if self.km is not None or self.max_minutes is not None:
+                raise ValueError(
+                    "Choose either a time budget or a distance and walking time limit."
+                )
+            if (
+                type(self.total_minutes) is not int
+                or not 15 <= self.total_minutes <= 480
+            ):
+                raise ValueError("Allow 15 to 480 whole minutes for your walk.")
+            if type(self.speed_kmh) is not int or self.speed_kmh not in (3, 4, 5, 6):
+                raise ValueError("Choose a walking speed of 3, 4, 5 or 6 km/h.")
+            if type(self.break_minutes) is not int or self.break_minutes not in (
+                0,
+                10,
+                20,
+                30,
+                45,
+                60,
+            ):
+                raise ValueError("Choose a break of 0, 10, 20, 30, 45 or 60 minutes.")
+            if self.total_minutes - self.break_minutes < 10:
+                raise ValueError(
+                    "Allow at least 10 minutes of walking after your break."
+                )
+        elif self.speed_kmh != 5 or self.break_minutes != 0:
+            raise ValueError("Set total minutes to choose a pace or reserve a break.")
+        elif self.km is None and self.end is None:
+            raise ValueError("Returning walks need a distance or a time budget.")
         for name in (
             "km",
             "max_ascent",
@@ -177,8 +207,11 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
     edges = [G[u][v] for u, v in pairwise(path)]
     length = sum(e["length"] for e in edges)
     km = length / 1000
-    if not length or (
-        request.km and abs(km - request.km) > request.tolerance_km + 1e-9
+    timed = request.total_minutes is not None
+    if (
+        not length
+        or (request.km and abs(km - request.km) > request.tolerance_km + 1e-9)
+        or (timed and km > (12 if request.kind == "point-to-point" else 20) + 1e-9)
     ):
         return reject("distance")
     if (
@@ -205,7 +238,15 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
         return reject("require")
     xy = [G.nodes[n]["xy"] for n in path]
     d, z, up, down, grade = profile(xy, terrain)
-    minutes = 12 * km + up / 10 if up is not None else None
+    if timed:
+        movement = request.total_minutes - request.break_minutes
+        if up is None:
+            return reject("total_minutes")
+        minutes = ceil(km * 60 / request.speed_kmh + up / 10 - 1e-9)
+        if minutes > movement:
+            return reject("total_minutes")
+    else:
+        minutes = 12 * km + up / 10 if up is not None else None
     difficulty = (
         "unknown"
         if minutes is None
@@ -255,7 +296,10 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
     }
     score = 0
     weight = 0
-    if request.km:
+    if timed and request.kind != "point-to-point":
+        score += 0.5 * minutes / movement
+        weight += 0.5
+    elif request.km:
         score += 0.35 * max(
             0, 1 - abs(request.km - km) / max(request.tolerance_km, 1e-6)
         )
@@ -378,11 +422,21 @@ class Planner:
         if number < 1:
             raise ValueError("Request at least one walk")
         parking = r.parking or r.free_parking
+        timed_return = r.total_minutes is not None and r.end is None
+        # The fastest possible walk would require no ascent. Use that upper
+        # bound for the search, then evaluate each candidate on its terrain.
+        target_km = r.km
+        if timed_return:
+            target_km = min(20, (r.total_minutes - r.break_minutes) * r.speed_kmh / 60)
         with closing(connect(self.data)) as db:
             start = project(*locate(db, r.start))
             end = project(*locate(db, r.end)) if r.end is not None else None
-            reach = max(
-                (r.km or 0) + r.tolerance_km, dist(start, end) / 700 if end else 0
+            reach = (
+                target_km
+                if timed_return
+                else max(
+                    (r.km or 0) + r.tolerance_km, dist(start, end) / 700 if end else 0
+                )
             )
             radius = 750 + 1000 * (
                 (r.radius_km if parking else 0) + reach * (1 if end else 0.5)
@@ -437,8 +491,9 @@ class Planner:
                 area.G,
                 n,
                 r.kind,
-                r.km * 1000 if r.km else None,
+                target_km * 1000 if target_km else None,
                 end=destination,
+                distance_ceiling=timed_return,
                 via=via,
                 limit=r.limit,
                 seed=r.seed,
