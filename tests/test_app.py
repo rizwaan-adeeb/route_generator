@@ -31,6 +31,27 @@ class FormTests(TestCase):
             parse_request(b"start=Watlington&kind=point-to-point&end=Pyrton").km
         )
 
+    def test_timed_form(self):
+        base = b"start=Watlington&plan_by=time&total_minutes=120"
+        r = parse_request(base + b"&speed_kmh=4&break_minutes=20&require=pub")
+        self.assertIsNone(r.km)
+        self.assertEqual((r.total_minutes, r.speed_kmh, r.break_minutes), (120, 4, 20))
+        self.assertEqual(r.require, {"pub": 1})
+        for invalid in [
+            base + b"&km=5",
+            base + b"&max_minutes=50",
+            base + b"&total_minutes=90",
+            base + b"&speed_kmh=4.6",
+            base + b"&break_minutes=13",
+            b"start=A&plan_by=time",
+            b"start=A&plan_by=time&total_minutes=34.1",
+            b"start=A&plan_by=time&total_minutes=25&break_minutes=20",
+            FORM + b"&plan_by=unknown",
+            FORM + b"&total_minutes=120",
+        ]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                parse_request(invalid)
+
     def test_invalid_or_oversized_inputs(self):
         for body in [
             b"",

@@ -169,6 +169,28 @@ class Oxfordshire(unittest.TestCase):
             )
             self.assertTrue(nx.is_path(r.area.G, w.path))
 
+    def test_viewpoint_time_preset(self):
+        from ai_router.app import parse_request
+
+        r = Planner().plan(
+            parse_request(
+                b"start=Christmas+Common&kind=out-and-back&plan_by=time&total_minutes=90"
+                b"&speed_kmh=4&break_minutes=20&require=viewpoint&max_ascent=300"
+                b"&prefer=woodland&prefer=offroad&prefer=viewpoint"
+            )
+        )
+        self.assertTrue(r.walks)
+        self.assertLessEqual(r.searched, 40)
+        for w in r.walks:
+            self.assertTrue(any(s.kind == "viewpoint" and s.linked for s in w.stops))
+            self.assertLessEqual(w.minutes + 20, 90)
+            self.assertLessEqual(15 * w.km + w.ascent / 10, w.minutes + 1e-9)
+        with TemporaryDirectory() as folder:
+            html = r.export(folder).read_text()
+            self.assertIn('data-minutes="90" data-speed="4" data-pause="20"', html)
+            self.assertIn(f"{r.walks[0].minutes + 20} min total", html)
+            self.assertNotIn("@@", html)
+
     def test_short_walk(self):
         r = Planner().plan(Request("Watlington", kind="point-to-point", end="Pyrton"))
         self.assertTrue(r.walks)

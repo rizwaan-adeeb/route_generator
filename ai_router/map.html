@@ -20,7 +20,10 @@ section.reverse .arrow{transform:rotate(180deg) scale(var(--symbol,1))}
 .road{font-size:14px}.road span{display:inline-block;border-top:5px solid #74478b;width:21px;vertical-align:middle;margin-right:7px}
 [hidden]{display:none!important}
 nav{margin-bottom:12px}
-nav .finish{font-weight:650}
+nav .finish,nav .duration{font-weight:650}
+nav .duration.over{color:#953d13}
+nav [aria-pressed=true] .duration.over{color:#ffd2af}
+.searchTime{display:inline-block;margin:0 0 16px;background:#e4eddf;color:#214b38;padding:8px 12px;border-radius:9px;font-size:14px;font-weight:600}
 #timing{background:#fffefa;border:1px solid #cbd7c9;border-radius:14px;margin-bottom:22px;padding:12px 16px}
 #timing summary{cursor:pointer;font-weight:650;font-size:15px}
 #timing summary span{color:#526d60;font-weight:400;font-size:14px}
@@ -44,12 +47,13 @@ li b{flex:none}
   .fields label:last-child{grid-column:1/-1}
   #planTime{grid-template-columns:1fr;gap:8px;padding:12px}
   nav button{flex-wrap:wrap}
-  nav .finish{max-width:100%;width:100%;text-align:left;margin-top:3px}
+  nav .finish,nav .duration{max-width:100%;width:100%;text-align:left;margin-top:3px}
 }
 </style>
 <header><div class="eyebrow">AI Router &nbsp; / &nbsp; Oxfordshire &nbsp; / &nbsp; @@KIND@@</div><h1>@@TITLE@@</h1></header>
+@@SEARCH@@
 <nav>@@TABS@@</nav>
-<details id="timing">
+<details id="timing" data-minutes="@@BUDGET@@" data-speed="@@SPEED@@" data-pause="@@BREAK@@">
 <summary>Plan your time &amp; break <span>· Compare estimated finish times</span></summary>
 <div class="fields">
 <label>Start at<input type="time" id="depart" required></label>
@@ -60,7 +64,7 @@ li b{flex:none}
 </div>
 <div id="planTime" role="status"><div><strong id="endTime"></strong><div id="budget"></div></div>
 <div id="pauseLine"><span class="ring"></span><span id="restTime"></span><small id="restName"></small></div></div>
-<small>Estimates add 10 min per 100 m climbed. The ring marks a point on the route. Check access and opening hours. Finish by is for the same day. Search limits use 5 km/h without breaks.</small>
+<small>Estimates add 10 min per 100 m climbed. The ring marks a point on the route. Check access and opening hours. Finish by is for the same day. Changing these estimates won’t run a new search.</small>
 </details>
 @@PANELS@@
 <footer>@@COUNT@@ candidate walks checked. Walking times exclude breaks. The map shows selected walking paths and land features. Terrain estimates can miss short steep sections. Nearby stops may be inaccessible. Check rights of way, restrictions, current conditions and parking before setting out.<br>© OpenStreetMap contributors (openstreetmap.org/copyright, ODbL) · @@DATE@@ via Geofabrik. Contains OS data © Crown copyright and database right 2026.</footer>
@@ -68,6 +72,12 @@ li b{flex:none}
 @@TIMING@@
 const el=id=>document.getElementById(id), timing=el('timing');
 const sections=[...document.querySelectorAll('section')];
+const allowance=Number(timing.dataset.minutes);
+if(allowance){
+  el('speed').value=timing.dataset.speed;
+  el('pause').value=timing.dataset.pause;
+  timing.open=true;
+}
 const now=new Date();
 el('depart').value=clock((Math.ceil((now.getHours()*60+now.getMinutes())/15)*15)%1440);
 function timeValue(id){
@@ -96,12 +106,19 @@ function markPoint(section,km,reverse){
 function updateTime(){
   const start=timeValue('depart'), deadline=timeValue('deadline');
   const speed=Number(el('speed').value), pause=Number(el('pause').value), kind=el('kind').value;
-  const options={start,deadline,speed,pause,kind};
+  // Duration and budget still apply when the user clears the clock.
+  const options={start:start??0,deadline:start===null?null:deadline,speed,pause,kind};
   el('kind').disabled=!pause;
   sections.forEach((section,i)=>{
     const current=!section.hidden, reverse=section.classList.contains('reverse');
     const list=section.querySelector(reverse?'.way1[data-half]':'.way0[data-half]');
     const finish=document.querySelectorAll('nav .finish')[i], walking=section.querySelector('.walking');
+    const duration=document.querySelectorAll('nav .duration')[i];
+    if(duration){
+      duration.dataset.base??=duration.textContent;
+      duration.textContent=duration.dataset.base;
+      duration.classList.remove('over');
+    }
     walking.dataset.base??=walking.textContent;
     walking.textContent=walking.dataset.base;finish.hidden=true;
     section.querySelector('.timeMark')?.remove();
@@ -109,18 +126,28 @@ function updateTime(){
     section.querySelectorAll('.rest').forEach(node=>node.classList.remove('rest'));
     if(!timing.open)return;
     const items=[...list.querySelectorAll('li')];
-    const plan=start===null?null:schedule(section.dataset,items.map(li=>li.dataset),options);
-    finish.hidden=false;
-    finish.textContent=plan?'Finish '+clock(plan.finish)+slack(plan.margin):start===null?'':'Time unavailable';
-    if(plan)walking.textContent=plan.minutes+' min';
+    const plan=schedule(section.dataset,items.map(li=>li.dataset),options);
+    finish.hidden=start===null;
+    finish.textContent=plan?'Finish '+clock(plan.finish)+slack(plan.margin):'Time unavailable';
+    if(plan){
+      walking.textContent=plan.minutes+' min';
+      if(duration){
+        const used=plan.minutes+pause;
+        duration.textContent=budgetLabel(used,allowance);
+        duration.classList.toggle('over',used>allowance);
+      }
+    }
     if(!current)return;
-    el('pauseLine').hidden=!plan;
-    el('planTime').classList.toggle('late',!!plan && plan.margin<0);
-    el('endTime').textContent=plan?'Finish around '+clock(plan.finish):start===null?'Choose a start time':'Time unavailable';
-    el('budget').textContent=plan?plan.minutes+' min walking'+(pause?' + '+pause+' min break':'')+slack(plan.margin):start===null?'':'This route is missing elevation data.';
+    el('pauseLine').hidden=!plan || start===null;
+    const over=plan && allowance && plan.minutes+pause>allowance;
+    el('planTime').classList.toggle('late',!!plan && (plan.margin<0 || !!over));
+    el('endTime').textContent=!plan?'Time unavailable':start===null?'Choose a start time':'Finish around '+clock(plan.finish);
+    el('budget').textContent=plan?plan.minutes+' min walking'+(pause?' + '+pause+' min break':'')+slack(plan.margin):'This route is missing elevation data.';
     if(!plan)return;
+    if(over)el('budget').textContent+=' · '+(plan.minutes+pause-allowance)+' min over your time limit. Edit the search for new walks.';
+    if(start===null)return;
     if(deadline!==null && deadline<start)el('budget').textContent+=' · Finish by must be on the same day and after the start.';
-    if(plan.margin<0 && start+plan.margin>=0)el('budget').textContent+=' · Allow for a '+clock(start+plan.margin)+' start or earlier.';
+    if(!over && plan.margin<0 && start+plan.margin>=0)el('budget').textContent+=' · Allow for a '+clock(start+plan.margin)+' start or earlier.';
     const stop=items[plan.choice];
     const km=plan.breakKm??Number(list.dataset.half.split(',')[speed-3]);
     const later=stop && km>Number(stop.dataset.km);

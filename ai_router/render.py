@@ -331,10 +331,14 @@ def export(result, folder):
                 f'<div class="way{way}" data-half="{halfway}"><ol>{items}</ol><a data-track="{track_id}" data-course="{course}" download="{fname}" href="data:application/gpx+xml;base64,{data}">{text} ↓</a></div>'
             )
         ascent = f"{w.ascent:.0f} m up" if w.ascent is not None else "Ascent unknown"
+        duration = ""
+        if r.total_minutes:
+            total = int(w.minutes) + r.break_minutes
+            duration = f'<span class="duration">{total} min total · {r.total_minutes - total} min spare</span>'
         tabs.append(
             f'<button onclick="showWalk({i - 1})">Walk {i} · {w.km:.2f} km'
             f"<span>{ascent} · longest road {w.longest_road_m:.0f} m</span>"
-            '<span class="finish" hidden></span></button>'
+            f'{duration}<span class="finish" hidden></span></button>'
         )
         start = result.area.G.nodes[w.path[0]]
         info = f"Start at {start['y']:.5f}, {start['x']:.5f}"
@@ -386,6 +390,16 @@ def export(result, folder):
         "TIMING": Path(__file__).with_name("timing.js").read_text(encoding="utf-8"),
         "TITLE": escape(title),
         "KIND": r.kind,
+        "BUDGET": str(r.total_minutes or ""),
+        "SPEED": str(r.speed_kmh),
+        "BREAK": str(r.break_minutes if r.total_minutes else 20),
+        "SEARCH": (
+            f'<p class="searchTime">Search · {r.total_minutes} min available · {r.speed_kmh} km/h on flat ground · '
+            + (f"{r.break_minutes} min break" if r.break_minutes else "no break")
+            + "</p>"
+            if r.total_minutes
+            else ""
+        ),
         "TABS": "".join(tabs),
         "PANELS": "".join(panels),
         "DATE": escape(result.area.stamp[:10]),

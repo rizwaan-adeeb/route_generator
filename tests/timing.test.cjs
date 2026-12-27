@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {schedule, clock} = require('../ai_router/timing.js');
+const {schedule, clock, budgetLabel} = require('../ai_router/timing.js');
 const options = {start: 600, deadline: 720, speed: 5, pause: 20, kind: ''};
 const route = {km: '8', up: '100'};
 const stop = (km, up, kind = 'bench') => ({km: String(km), up: String(up), kind});
@@ -49,4 +49,12 @@ test('break can use a later pass without delaying the first encounter', () => {
   assert.equal(plan.breakKm, 3.9);
   assert.equal(clock(plan.breakAt), '10:53');
   assert.deepEqual(plan.arrivals.map(clock), ['10:07','11:27']);
+});
+
+test('simulated breaks show remaining time even without a clock deadline', () => {
+  const plan = schedule(route, [], {...options, deadline:null});
+  const used = plan.minutes + options.pause;
+  assert.equal(budgetLabel(used, 130), '126 min total · 4 min spare');
+  assert.equal(budgetLabel(used, 126), '126 min total · at limit');
+  assert.equal(budgetLabel(used, 120), '126 min total · 6 min over budget');
 });

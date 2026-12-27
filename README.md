@@ -40,6 +40,28 @@ The browser checks up to 40 candidates per start. It accepts 0.5–20 km targets
 and parking radii of 0.1–5 km. Point-to-point targets are capped at 12 km with
 endpoints up to 8.5 km apart in a straight line. The CLI exposes more options.
 
+## Plan by available time
+
+Select **Time available** or try **Viewpoint break · 90 min** at Christmas
+Common. Enter 15–480 minutes including one optional break. Keep at least
+10 minutes for walking. The form defaults to 4 km/h on flat ground and a
+20-minute break. A break reserves time. Use **Required stops** to insist on
+a facility, and check its location and opening hours.
+
+The planner adds 10 minutes per 100 m of ascent to the walking time, rounds
+up to a whole minute, then adds the break. It rejects walks without complete
+terrain or over the time limit. Circular and out-and-back searches sample
+different distances up to 20 km and favour walks that use the available time.
+Point-to-point walks favour direct routes up to 12 km. Hard limits, required
+stops and exclusions still apply. The bounded search may miss possible walks.
+
+The results show the estimated total and spare minutes for each route.
+Changing pace or break in the timetable previews the difference, including
+overruns. To recalculate the routes, choose **Edit search**, adjust the
+inputs and click **Find walks**.
+These estimates exclude any walk to the start and unplanned detours. Leave
+a buffer for conditions and delays.
+
 ## Plan a break
 
 Timing estimates use a flat walking speed of 3–6 km/h plus 10 minutes per
@@ -57,8 +79,7 @@ it shows that midpoint and adds no pause. Missing elevations disable timing.
 Stop times refer to first encounters and flag a planned break on a later pass.
 Nearby unverified places have no arrival times. Check access and opening hours.
 
-Try **Christmas Common** from the named start, **Out and back**, 3.8 km,
-with a required viewpoint. Timing and the break marker stay in the report.
+Timing and the break marker stay in the report.
 Garmin receives the selected GPX track without a schedule.
 
 ## Take a walk on a Garmin
@@ -114,6 +135,9 @@ From the repository root, with the prepared local environment and datasets:
   --max-ascent 300 --require viewpoint --prefer viewpoint woodland pub offroad \
   --output outputs/watlington
 
+.venv/bin/python -m ai_router plan Watlington --total-minutes 120 \
+  --speed-kmh 4 --break-minutes 20 --parking --output outputs/timed
+
 .venv/bin/python -m ai_router plan Watlington --kind out-and-back --km 5 \
   --output outputs/return
 
@@ -152,8 +176,8 @@ by Git. Earlier all-mode OSMnx responses in the original repository are preserve
 
 ## Choose the walk
 
-- Circular and out-and-back walks take a target in km with a default tolerance
-  of ±1 km. Circular walks reject repeated distance above 20% by default.
+- In distance mode, circular and out-and-back walks take a target in km
+  with a default tolerance of ±1 km. Circular walks reject repeated distance above 20% by default.
   Repeated distance counts each traversal after the first in either direction.
   An out-and-back retraces exactly and usually reports 50%.
 - Point-to-point walks need an end. Without a distance target, the planner
@@ -191,7 +215,7 @@ by Git. Earlier all-mode OSMnx responses in the original repository are preserve
   Elevation is sampled at most 25 m apart using bilinear interpolation on the
   50 m grid and smoothed with a one-sample Gaussian. Missing heights fail any
   terrain/time requirement. Small hills, steep steps, bridges and tunnels can
-  be misrepresented. Estimated time is 12 minutes/km plus 10 minutes per 100 m
+  be misrepresented. In distance mode time is 12 minutes/km plus 10 minutes per 100 m
   climbed, excluding breaks. Easy means at most 90 min and 150 m up,
   moderate at most 210 min and 450 m up, hard otherwise.
 
@@ -214,9 +238,10 @@ connector searches per start. The CLI evaluates up to 80 candidates per start
 by default. Try a
 different `--seed` or raise `--limit` to 500. No match within the search limit
 does not establish impossibility. Hard limits are applied before scoring.
-Target distance fit, average preference satisfaction and low repetition carry
-weights 35, 50 and 15, normalised over applicable components. Untargeted open
-walks use directness with weight 60 instead of distance fit. Nearby unverified
+In distance mode, target distance fit, average preference satisfaction and low
+repetition carry weights 35, 50 and 15, normalised over applicable components.
+Timed returning walks replace distance fit with the fraction of walking time
+used, weighted 50. Untargeted open walks use directness with weight 60. Nearby unverified
 stops receive 40% preference credit. A score is a heuristic, not a probability.
 Walks sharing at least 80% of weighted edge union are collapsed.
 

@@ -5,6 +5,13 @@ function clock(minutes) {
   return pad(Math.floor(time / 60) % 24) + ':' + pad(time % 60) + (time >= 1440 ? ' next day' : '');
 }
 
+function budgetLabel(used, limit) {
+  const remaining = limit - used;
+  const difference = remaining < 0 ? -remaining + ' min over budget' :
+    remaining === 0 ? 'at limit' : remaining + ' min spare';
+  return used + ' min total · ' + difference;
+}
+
 function schedule(route, stops, {speed, pause, kind, start, deadline}) {
   if (route.up === '') return null;
   const travel = point => Number(point.km) * 60 / speed + Number(point.up) / 10;
@@ -40,4 +47,4 @@ function schedule(route, stops, {speed, pause, kind, start, deadline}) {
   };
 }
 
-if (typeof module !== 'undefined') module.exports = {schedule, clock};
+if (typeof module !== 'undefined') module.exports = {schedule, clock, budgetLabel};

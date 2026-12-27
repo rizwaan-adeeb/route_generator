@@ -45,6 +45,7 @@ REASONS = {
     "max_ascent": "ascent",
     "max_grade": "gradient",
     "max_minutes": "walking time",
+    "total_minutes": "total time or missing elevation",
     "difficulty": "difficulty",
     "detour": "excessive detour",
 }
@@ -91,6 +92,22 @@ def parse_request(body):
             )
         return value
 
+    def whole(key, low, high, default=None):
+        value = number(key, low, high, default)
+        if value is None:
+            raise ValueError("Enter the total time available, including your break.")
+        if int(value) != value:
+            raise ValueError("Use whole numbers for time and walking pace.")
+        return int(value)
+
+    mode = field("plan_by", "distance")
+    if mode not in ("distance", "time"):
+        raise ValueError("Choose distance or available time.")
+    timed = mode == "time"
+    if not timed and any(
+        key in values for key in ("total_minutes", "speed_kmh", "break_minutes")
+    ):
+        raise ValueError("Choose available time to set a pace and a break.")
     parking = field("parking", "none")
     if parking not in ("none", "any", "free"):
         raise ValueError("Choose a parking option.")
@@ -100,6 +117,9 @@ def parse_request(body):
         kind=kind,
         end=place("end") if kind == "point-to-point" else None,
         km=number("km", 0.5, 20),
+        total_minutes=whole("total_minutes", 15, 480) if timed else None,
+        speed_kmh=whole("speed_kmh", 3, 6, 5),
+        break_minutes=whole("break_minutes", 0, 60, 0),
         limit=40,
         tolerance_km=number("tolerance_km", 0.1, 3, 1),
         max_ascent=number("max_ascent", 0, 5000),
@@ -147,9 +167,15 @@ def report(planner, body, tracks=None):
                 if changes
                 else "Try changing one limit or making a required stop optional."
             )
+            if request.total_minutes and not changes:
+                tip = "Try a longer outing, a shorter break or another start. Your time limit hasn’t changed."
             raise NoMatches(
                 f"No match among {result.searched} candidates. First failed checks included {causes}. {tip}",
                 changes,
+            )
+        if request.total_minutes:
+            raise ValueError(
+                "No walk found within the search limit. Try another start or allow more time."
             )
         raise ValueError(
             "No route found within the search limit. Try another start or change the distance."

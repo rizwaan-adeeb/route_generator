@@ -24,7 +24,27 @@ def main():
         default="circular",
     )
     walk.add_argument("--end", help="Point-to-point destination")
-    walk.add_argument("--km", type=float, help="Target distance in km")
+    target = walk.add_mutually_exclusive_group()
+    target.add_argument("--km", type=float, help="Target distance in km")
+    target.add_argument(
+        "--total-minutes",
+        type=int,
+        help="Time available including a break (15–480 min)",
+    )
+    walk.add_argument(
+        "--speed-kmh",
+        type=int,
+        default=5,
+        choices=(3, 4, 5, 6),
+        help="Flat walking speed for a timed search",
+    )
+    walk.add_argument(
+        "--break-minutes",
+        type=int,
+        default=0,
+        choices=(0, 10, 20, 30, 45, 60),
+        help="Reserve this pause from the total minutes",
+    )
     walk.add_argument("--tolerance-km", type=float, default=1)
     walk.add_argument("--parking", action="store_true")
     walk.add_argument("--free-parking", action="store_true")
@@ -80,7 +100,11 @@ def main():
             f"No match found within the search limit ({result.searched} candidates checked). {reasons}\n",
         )
     for i, w in enumerate(result.walks, 1):
-        print(f"{i}. {w.summary()}")
+        timing = ""
+        if result.request.total_minutes:
+            total = int(w.minutes) + result.request.break_minutes
+            timing = f" · {total} min including break · {result.request.total_minutes - total} min spare"
+        print(f"{i}. {w.summary()}{timing}")
     print(result.export(out).resolve())
 
 
