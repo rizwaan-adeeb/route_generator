@@ -7,9 +7,10 @@ from itertools import pairwise
 from math import ceil, dist, inf, isfinite
 from pathlib import Path
 
-from .data import connect, locate
+from .data import connect, county_boundary
+from .data import uk_location as locate
 from .elevation import Terrain, profile
-from .graph import PATHS, PAVED, POIS, Area, project
+from .graph import PATHS, PAVED, POIS, Area, project, unproject
 from .routing import generate, is_road, overlap
 
 SETTINGS = {
@@ -429,8 +430,9 @@ class Planner:
         if timed_return:
             target_km = min(20, (r.total_minutes - r.break_minutes) * r.speed_kmh / 60)
         with closing(connect(self.data)) as db:
-            start = project(*locate(db, r.start))
-            end = project(*locate(db, r.end)) if r.end is not None else None
+            lon, lat = locate(self.data, db, r.start)
+            start = project(lon, lat)
+            end = project(*locate(self.data, db, r.end)) if r.end is not None else None
             reach = (
                 target_km
                 if timed_return
@@ -445,7 +447,49 @@ class Planner:
                 raise ValueError(
                     "Search exceeds 30 km local radius. Narrow the search."
                 )
-            area = Area(db, start, radius, r.avoid)
+            # Coordinate and postcode searches need coverage for the complete
+            # search window, including paths across a county boundary.
+            from shapely.geometry import Point, Polygon
+
+            window = Polygon(
+                [
+                    unproject(start[0] + i * radius, start[1] + j * radius)
+                    for i, j in ((-1, -1), (-1, 1), (1, 1), (1, -1))
+                ]
+            )
+            local = county_boundary().covers(window)
+            # Keep previously indexed names and postcodes available offline
+            # even where the search radius extends beyond the county.
+            if (
+                not local
+                and county_boundary().covers(Point(lon, lat))
+                and isinstance(r.start, str)
+                and "," not in r.start
+            ):
+                from .data import locate as bundled_location
+
+                try:
+                    bundled_location(db, r.start)
+                    if end:
+                        bundled_location(db, r.end)
+                    local = not end or county_boundary().covers(Point(*unproject(*end)))
+                except ValueError:
+                    pass
+            if local:
+                area = Area(db, start, radius, r.avoid)
+        if not local:
+            from .localmaps import map_folder
+
+            folder = map_folder(self.data, start, radius)
+            with closing(connect(folder)) as db:
+                area = Area(db, start, radius, r.avoid)
+        area.downloaded = not local
+        area.northern = -8.3 <= lon <= -5.4 and 53.95 <= lat <= 55.35
+        terrain = self.terrain
+        if area.northern:
+            from .ni import NorthernTerrain
+
+            terrain = NorthernTerrain(self.data)
         offsets = []
         if parking:
             options = sorted(
@@ -515,9 +559,7 @@ class Planner:
             w
             for p, park in raw
             if (
-                w := analyse(
-                    area, p, r, self.terrain, park, baselines.get(p[0]), rejections
-                )
+                w := analyse(area, p, r, terrain, park, baselines.get(p[0]), rejections)
             )
         ]
         return Result(
@@ -531,5 +573,5 @@ class Planner:
             {}
             if walks
             or not rejections.keys() & {"max_ascent", "max_road_m", "max_minutes"}
-            else single_changes(area, raw, r, self.terrain, baselines),
+            else single_changes(area, raw, r, terrain, baselines),
         )

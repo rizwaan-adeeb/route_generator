@@ -18,7 +18,7 @@ from urllib.parse import parse_qs
 from zipfile import BadZipFile
 from zlib import error as CompressionError
 
-from .data import connect, locate, place_names
+from .data import connect, place_names, uk_location
 from .graph import project
 from .phone import PhoneShare
 from .planner import Planner, Request
@@ -75,8 +75,8 @@ def parse_request(body):
                 lat, lon = map(float, name.split(","))
             except ValueError:
                 raise ValueError("Enter coordinates as latitude,longitude.") from None
-            if not (51.4 < lat < 52.3 and -1.9 < lon < -0.7):
-                raise ValueError("Choose coordinates within Oxfordshire.")
+            if not (49 <= lat <= 61 and -9 <= lon <= 2):
+                raise ValueError("Choose coordinates within the UK.")
         return name
 
     def number(key, low, high, default=None):
@@ -143,8 +143,8 @@ def report(planner, body, tracks=None):
     if request.end:
         # Bound the area before loading a dense local map on a laptop.
         with closing(connect(planner.data)) as db:
-            start = project(*locate(db, request.start))
-            end = project(*locate(db, request.end))
+            start = project(*uk_location(planner.data, db, request.start))
+            end = project(*uk_location(planner.data, db, request.end))
         if start == end and not request.parking:
             raise ValueError(
                 "The start and finish are the same. Choose a different finish or switch to a circular walk."
@@ -349,7 +349,13 @@ def main():
         )
 
     try:
-        places = place_names("data")
+        places = [
+            *place_names("data"),
+            *(
+                f"{p.stem[:-3]} {p.stem[-3:]}"
+                for p in sorted(Path("data/postcodes").glob("*.json"))
+            ),
+        ]
         planner = Planner()
         if not planner.terrain.tiles:
             raise BadZipFile("No terrain tiles in archive")

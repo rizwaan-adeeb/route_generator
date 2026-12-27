@@ -404,6 +404,14 @@ def export(result, folder):
         "PANELS": "".join(panels),
         "DATE": escape(result.area.stamp[:10]),
         "COUNT": str(result.searched),
+        "SOURCE": "Overpass"
+        if getattr(result.area, "downloaded", False)
+        else "Geofabrik",
+        "TERRAIN": (
+            "Mapzen Terrain Tiles on AWS · EU-DEM produced using Copernicus data and information funded by the European Union. © Environment Agency copyright and/or database right 2015. All rights reserved. GMTED2010 and SRTM courtesy of USGS. ETOPO1 courtesy of NOAA."
+            if getattr(result.area, "northern", False)
+            else "Contains OS data © Crown copyright and database right 2026."
+        ),
     }
     import re
 

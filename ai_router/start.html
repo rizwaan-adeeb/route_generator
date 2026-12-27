@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plan a walk · Oxfordshire</title>
+<title>Plan a walk · UK</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#183d31;--green:#18593e;--line:#c9d4c6;--paper:#faf9f3;--muted:#506a5f}
@@ -72,7 +72,7 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 #phoneNote:empty{display:none}
 #garmin a{font-size:14px;padding:10px 14px}
 @media(max-width:520px){#garmin .row>*{flex-basis:100%}}
-.mode{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:18px}
+.notice{margin-top:14px}.mode{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:18px}
 .mode span{font-size:15px;font-weight:600;margin-right:8px}
 .mode label{position:relative;padding:9px 14px;border-radius:10px;font-size:14px;border:1px solid var(--line);cursor:pointer}
 .mode input{position:absolute;opacity:0;width:1px;height:1px}
@@ -88,11 +88,11 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 }
 </style></head>
 <body><main>
-<header><span class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#18593e"/><path d="M5 23L13 9L18 18L22 12L28 23" fill="none" stroke="#ecf7df" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="7" r="2.4" fill="#efb56c"/></svg>AI Router</span><small>Oxfordshire · Offline</small></header>
+<header><span class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#18593e"/><path d="M5 23L13 9L18 18L22 12L28 23" fill="none" stroke="#ecf7df" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="7" r="2.4" fill="#efb56c"/></svg>AI Router</span><small>UK · Local maps</small></header>
 <form id="plan">
 <fieldset id="inputs">
 <h1 tabindex="-1">Plan a walk</h1>
-<p>Choose a starting point and compare up to three walks. Save a map or take a GPX track with you.</p>
+<p>Enter a UK postcode or coordinates to explore a new area. Compare up to three walks.</p>
 <div class="row examples"><span class="kicker">Try a walk</span>
 <button type="button" data-preset="circular">Watlington loop · 8 km</button>
 <button type="button" data-preset="out-and-back">Rushy Common · 4 km</button>
@@ -105,7 +105,7 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <label><input type="radio" name="plan_by" value="distance" checked>Distance</label>
 <label><input type="radio" name="plan_by" value="time">Time available</label></div>
 <div class="grid">
-<label>Start<input required name="start" list="places" maxlength="120" value="Watlington"><small>Town, postcode or latitude,longitude</small></label>
+<label>Start<input required name="start" list="places" maxlength="120" value="Watlington"><small>UK postcode, local place or latitude,longitude</small></label>
 <label>Walk type<select name="kind"><option value="circular">Circular</option><option value="out-and-back">Out and back</option><option value="point-to-point">Point to point</option></select><small id="kindHint"></small></label>
 <label hidden>Finish<input name="end" placeholder="Pyrton" list="places" maxlength="120" disabled></label>
 <div class="grid" id="timeInputs" hidden>
@@ -117,7 +117,7 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <label>Maximum ascent (m)<input type="number" name="max_ascent" min="0" max="5000" value="300" placeholder="Any climb"></label>
 <label>Starting point<select name="parking"><option value="none">Walk from my start</option><option value="any" selected>Find nearby parking</option><option value="free">Only parking marked free</option></select><small id="parkingHint"></small></label>
 <label>Parking search radius (km)<input type="number" name="radius_km" value="1.2" min="0.1" max="5" step="any" required></label>
-</div></fieldset>
+</div><small class="notice">New postcodes go to Postcodes.io and map bounds to OpenStreetMap’s Overpass service. Northern Ireland elevation tiles are requested from AWS. Maps and postcode locations are cached on this Mac. Place names work in downloaded areas.</small></fieldset>
 <fieldset><legend>Prefer along the way</legend><div class="row choices" id="prefer"></div></fieldset>
 <details><summary>Limits, required stops and paths to avoid<span id="roadSummary"></span></summary>
 <div class="grid limits">
@@ -129,7 +129,7 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <fieldset><legend>Avoid</legend><div class="row choices" id="avoid"></div><small class="hint">Missing map tags can hide barriers or restrictions. Check local signs and access.</small></fieldset>
 </details></div>
 </fieldset>
-<div class="actions"><button type="submit" id="submit">Find walks →</button><small>Searches stay on this computer. Keep the launcher open.</small></div>
+<div class="actions"><button type="submit" id="submit">Find walks →</button><small>New areas download automatically. Keep the launcher open.</small></div>
 </form>
 <div id="message" role="status" aria-live="polite"></div>
 <progress hidden aria-label="Searching for walks"></progress>
@@ -326,7 +326,7 @@ form.onsubmit=async event=>{
   $('#inputs').disabled=$('#submit').disabled=true;
   $('#submit').textContent='Finding walks…';
   $('progress').hidden=false;message.dataset.error='false';
-  message.textContent='Checking paths, climbs and stops. Longer walks and city searches can take a minute or more.';
+  message.textContent='Checking cached maps and downloading missing areas, then comparing walks. A first search can take a few minutes.';
   try{
     const response=await fetch('/plan',{method:'POST',body});
     const page=await response.text();

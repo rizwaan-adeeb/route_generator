@@ -6,6 +6,7 @@ import zipfile
 from collections import defaultdict
 from contextlib import closing
 from difflib import get_close_matches
+from functools import lru_cache
 from pathlib import Path
 
 import requests
@@ -188,6 +189,52 @@ def place_names(folder):
     """Suggest only local places, without sending search terms to a service."""
     with closing(connect(folder)) as db:
         return _places(db)
+
+
+@lru_cache(maxsize=1)
+def county_boundary():
+    """Footprint of the bundled Geofabrik extract, including its buffer."""
+    from shapely.geometry import Polygon
+
+    return Polygon(json.loads(Path(__file__).with_name("oxfordshire.json").read_text()))
+
+
+def uk_location(root, db, value):
+    """A postcode may be looked up remotely. Free text stays on this computer."""
+    from .postcodes import resolve
+
+    try:
+        lon, lat = locate(db, value)
+    except ValueError as err:
+        if not str(err).startswith("No local match"):
+            raise
+        point = resolve(root, value)
+        if point:
+            return point
+        found = []
+        for path in Path(root).glob("regions/*/county.sqlite"):
+            try:
+                with closing(connect(path.parent)) as cached:
+                    found.extend(
+                        cached.execute(
+                            "SELECT (x+east)/2,(y+north)/2 FROM features WHERE label=? COLLATE NOCASE",
+                            (value.strip(),),
+                        ).fetchall()
+                    )
+            except (sqlite3.Error, OSError):
+                continue
+        if not found:
+            raise ValueError(
+                f"{err} For a new area, enter a full UK postcode or coordinates."
+            ) from None
+        if _ambiguous(found):
+            raise ValueError(
+                "Several cached places match. Enter a UK postcode."
+            ) from None
+        lon, lat = found[0]
+    if not (-9 <= lon <= 2 and 49 <= lat <= 61):
+        raise ValueError("Enter coordinates within the UK.")
+    return lon, lat
 
 
 def locate(db, value):

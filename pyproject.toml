@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ai-router"
 version = "0.2.0"
-description = "Offline walking route planner for Oxfordshire"
+description = "UK walking route planner with offline map caching"
 requires-python = ">=3.11"
 dependencies = [
   "networkx>=3.4,<4", "numpy>=1.26,<3", "scipy>=1.12,<2",
@@ -20,4 +20,4 @@ walk = "ai_router.cli:main"
 packages = ["ai_router"]
 
 [tool.setuptools.package-data]
-ai_router = ["map.html", "start.html", "timing.js"]
+ai_router = ["map.html", "start.html", "timing.js", "oxfordshire.json"]

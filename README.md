@@ -1,6 +1,6 @@
-# AI_router · Oxfordshire walks
+# AI_router · UK walks
 
-Generate up to three distinct walking routes around a place, a mapped postcode or
+Generate up to three distinct walking routes around a place, a full UK postcode or
 a latitude/longitude pair. Compare surfaces, scenery, ascent and stops on a
 self-contained HTML map and take the GPX tracks with you. This is a planning
 prototype. Check the route against current signs, access and conditions.
@@ -10,7 +10,13 @@ prototype. Check the route against current signs, access and conditions.
 Double-click **Plan a walk.command** in Finder. Keep its Terminal window open
 while you use the app. Stop it with Control-C. Alternatively run
 `.venv/bin/python -m ai_router.app` from this folder. The launcher opens an
-address on this Mac only. There are no online geocoding or tile requests.
+address on this Mac only. For a new area, enter a full UK postcode or latitude,longitude. The first search needs internet access. Try nearby parking if the nearest path does not connect to a loop.
+
+The existing Oxfordshire index still works offline. Searches elsewhere automatically fetch a square of walking data around the start. A larger walk may require another download. Very large or dense searches can exceed the 96 MiB response limit or time out. Try a shorter walk or retry later. Coverage depends on mapped paths and access tags.
+
+Unmatched UK postcodes go to [Postcodes.io](https://postcodes.io/docs/licences/), map bounds to OpenStreetMap Overpass, and Northern Ireland elevation tile requests to [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). Free-text names stay local. Postcodes and maps are cached under data/postcodes and data/regions. Cached maps are snapshots and can become stale. Close the planner and remove the corresponding region folder to fetch an updated map.
+
+Data credits include © OpenStreetMap contributors (ODbL), [Geofabrik boundary](https://download.geofabrik.de/europe/united-kingdom/england/oxfordshire.poly), OS, Royal Mail, National Statistics, NRS and [Mapzen terrain sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Northern Ireland postcode data is for non-commercial use only.
 
 1. Try the Watlington loop, the woodland walk at Badbury, an out-and-back at
    Rushy Common or the path to Pyrton. Badbury and Rushy Common start at
@@ -183,8 +189,8 @@ by Git. Earlier all-mode OSMnx responses in the original repository are preserve
 - Point-to-point walks need an end. Without a distance target, the planner
   favours short routes and excludes detours over 1.5 times the shortest distance
   unless a mandatory stop or road length cap is specified. A target permits scenic detours.
-- Supply an exact local place or feature name, a mapped postcode or
-  `"51.65,-1.00"`. Lookup is offline. Missing or ambiguous results need coordinates.
+- Supply an exact local place or feature name, a full UK postcode or
+  `"51.65,-1.00"`. Place names require local data. Use coordinates for ambiguous names.
   Inputs snap to the closest surviving path node within 100 m. Check the gap on
   the map, especially near rivers and divided roads. Totals exclude this gap.
 - `--parking` searches the nearest four connected parking features within
