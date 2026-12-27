@@ -18,6 +18,7 @@ KEYS = {
     "tourism",
     "leisure",
     "natural",
+    "tidal",
     "landuse",
     "waterway",
     "historic",
@@ -65,6 +66,11 @@ KEEP = KEYS | {
 }
 
 
+def has_tidal_tags(db):
+    """Version 1 started retaining tidal tags, even on otherwise untagged nodes."""
+    return db.execute("PRAGMA user_version").fetchone()[0] >= 1
+
+
 def fetch(folder):
     folder = Path(folder)
     folder.mkdir(exist_ok=True, parents=True)
@@ -99,6 +105,7 @@ def index(folder):
     tmp = folder / "index.tmp"
     db = sqlite3.connect(tmp)
     db.executescript("""
+        PRAGMA user_version = 1;
         DROP TABLE IF EXISTS features;
         DROP TABLE IF EXISTS metadata;
         CREATE TABLE metadata(stamp);

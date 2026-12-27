@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 
 import requests
 
-from .data import KEEP, KEYS, connect
+from .data import KEEP, KEYS, connect, has_tidal_tags
 from .graph import unproject
 
 OVERPASS = "https://overpass-api.de/api/interpreter"
@@ -65,6 +65,7 @@ def _index(stream, path):
     stream.seek(0)
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
+            PRAGMA user_version = 1;
             CREATE TABLE metadata(stamp);
             CREATE TABLE features(id INTEGER, x REAL, y REAL, east REAL, north REAL,
                                   label TEXT, postcode TEXT, tags TEXT, coords TEXT);
@@ -133,8 +134,8 @@ def _index(stream, path):
         db.commit()
 
 
-def map_folder(root, centre, radius, on_download=None):
-    """Return a complete regional index, reusing any enclosing cached square."""
+def map_folder(root, centre, radius, on_download=None, *, refresh_tides=False):
+    """Prefer a tide-aware index. Legacy maps remain usable if refresh fails."""
     regions = Path(root) / "regions"
     cx, cy = centre
     if not 0 < radius <= 30000 or not all(map(math.isfinite, centre)):
@@ -146,6 +147,7 @@ def map_folder(root, centre, radius, on_download=None):
         x, y, half = map(int, path.parent.name.split("_"))
         if max(abs(x - cx), abs(y - cy)) + radius <= half:
             cached.append((half, path.parent))
+    legacy = None
     for _, folder in sorted(cached):
         try:
             with closing(connect(folder)) as db:
@@ -155,18 +157,32 @@ def map_folder(root, centre, radius, on_download=None):
                         "SELECT id,coords,tags FROM features LIMIT 1"
                     ).fetchone()
                 ):
-                    return folder
+                    if has_tidal_tags(db):
+                        return folder
+                    if legacy is None:
+                        legacy = folder
         except (OSError, sqlite3.Error):
             # Never depend on a damaged file when another region is available.
             continue
 
+    if legacy and not refresh_tides:
+        return legacy
+    if on_download:
+        on_download()
+    try:
+        return _fetch_region(regions, centre, radius)
+    except (ValueError, OSError, sqlite3.Error):
+        if legacy:
+            return legacy
+        raise
+
+
+def _fetch_region(regions, centre, radius):
     # Rounded centres avoid sending an exact address. Keep at least 500 m
     # of extra coverage, and grow larger searches in 2 km increments.
     x, y = (round(c / 1000) * 1000 for c in centre)
     half = math.ceil((radius + 1000) / 2000) * 2000
     folder = regions / f"{x}_{y}_{half}"
-    if on_download:
-        on_download()
     regions.mkdir(parents=True, exist_ok=True)
     try:
         with TemporaryDirectory(dir=regions) as tmp, TemporaryFile(dir=tmp) as stream:
