@@ -26,6 +26,8 @@ def gpx(G, w, title):
     )
     trk = ET.SubElement(root, "trk")
     ET.SubElement(trk, "name").text = title
+    if w.coastal_notes:
+        ET.SubElement(trk, "desc").text = " ".join(w.coastal_notes)
     seg = ET.SubElement(trk, "trkseg")
     d, z = w.profile
     walked = 0
@@ -116,6 +118,8 @@ def stop_text(s):
     label = escape(s.name)
     if s.name.lower() != s.kind.replace("_", " "):
         label += " · " + s.kind.replace("_", " ")
+    if s.kind == "viewpoint" and s.coastal:
+        label += " · coastal viewpoint"
     note = (
         "on route" if s.linked else f"nearby · {s.offset:.0f} m gap · access unverified"
     )
@@ -177,6 +181,8 @@ def map_svg(result, w, visits):
         ("countryside", "#ebeccf"),
         ("woodland", "#c5ddbe"),
         ("water", "#9bcbdc"),
+        ("beach", "#f4d998"),
+        ("coast", "#167b99"),
     ]:
         for shape in area.land.get(name, ()):
             if not frame.intersects(shape):
@@ -184,7 +190,7 @@ def map_svg(result, w, visits):
             s = shape.simplify(2 / scale)
             if s.geom_type == "Polygon":
                 out.append(f'<path d="{line(s.exterior.coords)}Z" fill="{colour}"/>')
-            elif name == "water":
+            elif name in ("water", "coast", "beach"):
                 out.append(
                     f'<path d="{line(s.coords)}" stroke="{colour}" stroke-width="2" fill="none"/>'
                 )
@@ -218,6 +224,16 @@ def map_svg(result, w, visits):
         out.append(
             f'<path d="{roads}" stroke="#74478b" stroke-width="6" stroke-linecap="round" fill="none" vector-effect="non-scaling-stroke"/>'
         )
+    for key, colour in (("beach_contact", "#a86200"), ("tidal", "#c32d19")):
+        segments = "".join(
+            line(coords[i : i + 2])
+            for i, (u, v) in enumerate(pairwise(w.path))
+            if G[u][v].get(key)
+        )
+        if segments:
+            out.append(
+                f'<path d="{segments}" stroke="{colour}" stroke-width="7" stroke-linecap="round" fill="none" vector-effect="non-scaling-stroke"/>'
+            )
     if result.request.kind != "out-and-back":
         # Draw arrows along the actual edges and skip ambiguous retraced portions.
         edges = list(pairwise(w.path))
@@ -371,6 +387,12 @@ def export(result, folder):
             if v >= 0.005
         )
         note = " · ".join(map(escape, w.warnings))
+        coast = list(map(escape, w.coastal_notes))
+        if w.landscape.get("beach_contact"):
+            coast.insert(0, "Amber marks possible beach access. Check signs.")
+        if w.landscape.get("tidal"):
+            coast.insert(0, "Red marks mapped tidal sections.")
+        caution = '<p class="caution">' + " ".join(coast) + "</p>" if coast else ""
         detail = (
             f"{w.descent:.0f} m descent · {w.grade:.1f}% peak estimated grade"
             if w.grade is not None
@@ -382,7 +404,7 @@ def export(result, folder):
         <p>{info}</p><small>Drag to pan · P parking · S start · F finish · numbers mark stops</small></div>
         <aside><div class="eyebrow">{w.difficulty} &nbsp; / &nbsp; {w.score:.0%} match</div>
         <div class="stats">{facts}</div><p>{" · ".join(w.reasons)}</p>
-        {directions}<h3>Elevation</h3>{"".join(charts)}<small>{detail}</small>
+        {caution}{directions}<h3>Elevation</h3>{"".join(charts)}<small>{detail}</small>
         <h3>Underfoot</h3><p>{surfaces}</p><small>{note}</small>
         <h3>Along the way</h3>{"".join(itineraries)}</aside></section>""")
     template = Path(__file__).with_name("map.html").read_text()

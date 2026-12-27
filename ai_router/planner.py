@@ -7,7 +7,7 @@ from itertools import pairwise
 from math import ceil, dist, inf, isfinite
 from pathlib import Path
 
-from .data import connect, county_boundary
+from .data import connect, county_boundary, has_tidal_tags
 from .data import uk_location as locate
 from .elevation import Terrain, profile
 from .graph import PATHS, PAVED, POIS, Area, project, unproject
@@ -16,6 +16,9 @@ from .routing import generate, is_road, overlap
 SETTINGS = {
     "woodland",
     "water",
+    "coast",
+    "beach",
+    "coastal_viewpoint",
     "urban",
     "countryside",
     "paved",
@@ -24,7 +27,7 @@ SETTINGS = {
     "flat",
     "firm",
 }
-AVOIDS = {"roads", "stiles", "steps", "soft", "unpaved", "dogs_restricted"}
+AVOIDS = {"tidal", "roads", "stiles", "steps", "soft", "unpaved", "dogs_restricted"}
 
 
 @dataclass
@@ -143,6 +146,7 @@ class Walk:
     edges: set
     road_km: float = 0.0
     longest_road_m: float = 0.0
+    coastal_notes: tuple = ()
 
     def summary(self):
         physical = (
@@ -282,10 +286,17 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
     if up is not None:
         values["hills"] = min(1, up / (40 * km))
         values["flat"] = 1 - values["hills"]
+    if any(s.coastal for s in _verified_stops(stops) if s.kind == "viewpoint"):
+        values["coastal_viewpoint"] = 1
+    contact = any(e.get("beach_contact") for e in edges)
+    if contact:
+        values["beach_contact"] = 1
     nearby = {s.kind for s in stops}
     prefs = {
         k: (
-            values[k]
+            float(contact)
+            if k == "beach"
+            else values[k]
             if k in SETTINGS
             else 1
             if verified[k] or (k == "parking" and parking)
@@ -319,12 +330,42 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
         if k in ("flat", "hills"):
             if up is not None and not (k == "hills" and "flat" in prefs):
                 reasons.append(f"{up / km:.0f} m climb per km")
+        elif k == "coastal_viewpoint":
+            if value:
+                reasons.append("Coastal viewpoint")
+        elif k == "beach" and contact:
+            reasons.append("Path meets mapped beach · check access")
         elif value > 0.01 and k in SETTINGS:
-            label = {"offroad": "on paths and tracks", "water": "near water"}.get(k, k)
+            label = {
+                "offroad": "on paths and tracks",
+                "water": "near water",
+                "coast": "within 250 m of the coast",
+            }.get(k, k)
             share = ">99%" if 0.995 <= value < 1 - 1e-9 else f"{value:.0%}"
             reasons.append(f"{share} {label}")
         elif value > 0 and k in POIS:
             reasons.append(k.replace("_", " ") + (" nearby" if value < 1 else ""))
+    coast_notes = []
+    tidal = any(e.get("tidal") for e in edges)
+    if tidal:
+        values["tidal"] = 1
+        coast_notes.append(
+            "Mapped tidal section. Check local crossing times before setting out."
+        )
+    if (
+        tidal
+        or contact
+        or values["coast"]
+        or values["beach"]
+        or values["coastal_viewpoint"]
+        or set(request.prefer).intersection(("coast", "beach", "coastal_viewpoint"))
+        or "tidal" in request.avoid
+    ):
+        if not getattr(area, "tidal_data", False):
+            coast_notes.append("Older map lacks tidal tags.")
+        coast_notes.append(
+            "Tidal hazards may be unmapped. Check local tides and your return route. No live tide data."
+        )
     warnings = []
     if any(
         max(abs(a - b) for a, b in zip(p, area.centre)) > area.radius - 100 for p in xy
@@ -364,6 +405,7 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
         {tuple(sorted(e)) for e in pairwise(path)},
         road_km,
         longest_road_m,
+        tuple(coast_notes),
     )
 
 
@@ -475,14 +517,26 @@ class Planner:
                     local = not end or county_boundary().covers(Point(*unproject(*end)))
                 except ValueError:
                     pass
+            indexed = local and has_tidal_tags(db)
+            if local and "tidal" in r.avoid and not indexed:
+                local = False
             if local:
                 area = Area(db, start, radius, r.avoid)
+                area.tidal_data = indexed
         if not local:
             from .localmaps import map_folder
 
-            folder = map_folder(self.data, start, radius)
+            folder = map_folder(
+                self.data, start, radius, refresh_tides="tidal" in r.avoid
+            )
             with closing(connect(folder)) as db:
+                indexed = has_tidal_tags(db)
+                if not indexed and "tidal" in r.avoid:
+                    raise ValueError(
+                        "This older map lacks tidal tags. Reconnect and retry to update it before excluding mapped tidal sections."
+                    )
                 area = Area(db, start, radius, r.avoid)
+                area.tidal_data = indexed
         area.downloaded = not local
         area.northern = -8.3 <= lon <= -5.4 and 53.95 <= lat <= 55.35
         terrain = self.terrain
@@ -527,7 +581,15 @@ class Planner:
                 linked.setdefault(stop.node, Counter())[stop.kind] += 1
         via = set(linked)
         if not via:
-            via = {s.node for s in area.stops if s.kind in r.prefer and s.offset <= 40}
+            via = {
+                s.node
+                for s in area.stops
+                if (
+                    s.kind in r.prefer
+                    or ("coastal_viewpoint" in r.prefer and s.coastal)
+                )
+                and s.offset <= 40
+            }
         raw = []
         baselines = {}
         for n, park in starts:

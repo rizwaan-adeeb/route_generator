@@ -94,6 +94,7 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <h1 tabindex="-1">Plan a walk</h1>
 <p>Enter a UK postcode or coordinates to explore a new area. Compare up to three walks.</p>
 <div class="row examples"><span class="kicker">Try a walk</span>
+<button type="button" data-preset="coast">Nefyn coast · 7 km</button>
 <button type="button" data-preset="circular">Watlington loop · 8 km</button>
 <button type="button" data-preset="out-and-back">Rushy Common · 4 km</button>
 <button type="button" data-preset="woodland">Badbury woods · 3 km</button>
@@ -118,7 +119,8 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <label>Starting point<select name="parking"><option value="none">Walk from my start</option><option value="any" selected>Find nearby parking</option><option value="free">Only parking marked free</option></select><small id="parkingHint"></small></label>
 <label>Parking search radius (km)<input type="number" name="radius_km" value="1.2" min="0.1" max="5" step="any" required></label>
 </div><small class="notice">New postcodes go to Postcodes.io and map bounds to OpenStreetMap’s Overpass service. Northern Ireland elevation tiles are requested from AWS. Maps and postcode locations are cached on this Mac. Place names work in downloaded areas.</small></fieldset>
-<fieldset><legend>Prefer along the way</legend><div class="row choices" id="prefer"></div></fieldset>
+<fieldset><legend>Prefer along the way</legend><div class="row choices" id="prefer"></div>
+<small class="hint">Coast means within 250 m of the shoreline. Views and beach access aren’t guaranteed. Check local tides before walking. The planner has no live tide data.</small></fieldset>
 <details><summary>Limits, required stops and paths to avoid<span id="roadSummary"></span></summary>
 <div class="grid limits">
 <label>Distance tolerance (± km)<input name="tolerance_km" type="number" value="1" min=".1" max="3" step="any" required></label>
@@ -244,16 +246,16 @@ function choices(group,labels,checked=[]){
   }
 }
 const stops={viewpoint:'Viewpoint',pub:'Pub',cafe:'Café',bench:'Bench',toilets:'Toilets',picnic_site:'Picnic spot',drinking_water:'Drinking water'};
-choices('prefer',{woodland:'Woodland',offroad:'More footpaths',water:'By water',countryside:'Countryside',flat:'Flatter terrain',...stops},['woodland','offroad','viewpoint']);
+choices('prefer',{woodland:'Woodland',offroad:'More footpaths',water:'By water',coast:'Coastal paths',beach:'Beach access',coastal_viewpoint:'Coastal viewpoints',countryside:'Countryside',flat:'Flatter terrain',...stops},['woodland','offroad','viewpoint']);
 choices('require',stops);
-choices('avoid',{stiles:'Stiles and kissing gates',steps:'Steps',roads:'Roads',soft:'Soft surfaces',unpaved:'Unpaved or unknown surfaces',dogs_restricted:'Posted dog restrictions'});
+choices('avoid',{tidal:'Mapped tidal sections',stiles:'Stiles and kissing gates',steps:'Steps',roads:'Roads',soft:'Soft surfaces',unpaved:'Unpaved or unknown surfaces',dogs_restricted:'Posted dog restrictions'});
 function sync(){
   const open=fields.kind.value==='point-to-point', parking=fields.parking.value!=='none';
   fields.end.disabled=fields.end.parentElement.hidden=!open;fields.end.required=open;
   fields.radius_km.disabled=fields.radius_km.parentElement.hidden=!parking;
   const cap=fields.max_road_m.value;
   const required=[...form.querySelectorAll('[name=require]:checked')].map(box=>stops[box.value]);
-  $('#roadSummary').textContent=(cap?' · '+cap+' m road limit':'')+(required.length?' · Required '+required.join(', '):'');
+  $('#roadSummary').textContent=(cap?' · '+cap+' m road limit':'')+(required.length?' · Required '+required.join(', '):'')+(form.querySelector('[name=avoid][value=tidal]').checked?' · Avoid mapped tidal sections':'');
   $('#parkingHint').textContent=parking?'The walk starts at a car park near your chosen place. Check charges and availability.':'The walk starts at the nearest mapped path node.';
   document.querySelectorAll('.stop').forEach(pair=>pair.lastChild.hidden=!pair.querySelector('input').checked);
   const timed=fields.plan_by.value==='time';
@@ -284,7 +286,12 @@ function focusRoute(){
 }
 function preset(example){
   form.reset();clearResult();$('details').open=false;
-  if(example==='timed'){
+  if(example==='coast'){
+    fields.start.value='52.93253,-4.523407';fields.kind.value='out-and-back';
+    fields.parking.value='none';fields.km.value='7';fields.max_road_m.value='500';
+    fields.prefer.forEach(b=>b.checked=['coast','offroad','coastal_viewpoint','beach'].includes(b.value));
+    form.querySelector('[name=avoid][value=tidal]').checked=true;
+  }else if(example==='timed'){
     fields.start.value='Christmas Common';fields.kind.value='out-and-back';fields.parking.value='none';
     fields.plan_by.value='time';fields.total_minutes.value='90';
     form.querySelector('[name=require][value=viewpoint]').checked=true;

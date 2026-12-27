@@ -105,6 +105,8 @@ def main():
             total = int(w.minutes) + result.request.break_minutes
             timing = f" · {total} min including break · {result.request.total_minutes - total} min spare"
         print(f"{i}. {w.summary()}{timing}")
+        for warning in w.coastal_notes:
+            print("   ", warning)
     print(result.export(out).resolve())
 
 

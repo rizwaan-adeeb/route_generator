@@ -270,3 +270,13 @@ before updating expected results.
   © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
 - [OS Terrain 50](https://osdatahub.os.uk/downloads/open/Terrain50).
   Contains OS data © Crown copyright and database right 2026.
+
+## Coastal walks
+
+Choose **Nefyn coast · 7 km** and plan the walk, or use the preferences with another UK start. The example excludes mapped tidal sections. In the CLI use `--prefer coast beach coastal_viewpoint offroad --avoid tidal`.
+
+- Coastal paths are ranked by the share of walking distance sampled within 250 m of a mapped shoreline. The blue line shows that shoreline. This does not establish a signed coast path or a clear view.
+- Coastal viewpoints must be linked to the route and within 250 m of the shoreline. Sightlines are unknown.
+- Amber marks where a path meets a mapped beach. Check actual access, signs and conditions. A nearby beach alone earns no access credit.
+- Red marks sections tagged tidal on a path or node. Avoiding these sections may require a one-time map refresh. If that fails, the planner cannot apply this filter to an old map. Ordinary searches still work offline.
+- The planner has no live tide information. Missing tags and incomplete mapping can hide tidal crossings. Check official local tide times for the walk and return, and read the [RNLI tide guidance](https://rnli.org/water-safety/know-the-risks/tides). Check warnings in the planner before export. A device may omit the GPX description.
