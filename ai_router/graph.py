@@ -237,10 +237,13 @@ class Area:
                 "city",
                 "locality",
             )
-            if not (walk or land or poi or place):
+            if not (walk or land or poi or place or (tidal and h and ident < 0)):
                 continue
             points = json.loads(coords)
             ids, lons, lats = zip(*points)
+            # A filtered way may overlap another walkable way exactly.
+            if tidal and h and ident < 0:
+                tidal_edges.update(pairwise(ids))
             px, py = project(lons, lats)
             xy = list(zip(px, py))
             if place and t.get("name"):
@@ -288,8 +291,6 @@ class Area:
                                 "This area contains too many paths. Try a shorter walk, closer endpoints or a smaller parking radius."
                             )
                         G.add_node(ids[j], x=lons[j], y=lats[j], xy=xy[j])
-                if tidal:
-                    tidal_edges.add((u, v))
                 if G.has_edge(u, v) and G[u][v]["highway"] in PATHS:
                     continue
                 G.add_edge(
@@ -311,7 +312,8 @@ class Area:
             G.remove_edges_from(tidal_edges)
         else:
             for edge in tidal_edges:
-                G.edges[edge]["tidal"] = True
+                if G.has_edge(*edge):
+                    G.edges[edge]["tidal"] = True
         G.remove_nodes_from(banned)
         G.remove_nodes_from(list(nx.isolates(G)))
         if not G:

@@ -83,3 +83,14 @@ class ShoreTests(unittest.TestCase):
             [a.G[i][i + 1]["tidal"] for i in range(1, 5)], [True, False, True, True]
         )
         self.assertEqual(list(area(*rows, avoid=("tidal",)).G.edges), [(2, 3)])
+
+    def test_avoiding_steps_cannot_restore_tidal_edges(self):
+        path = [(1, 0, 0), (2, 25, 0), (3, 50, 0)]
+        rows = [
+            feature(-1, path, highway="path"),
+            feature(-2, path[:2], highway="steps", tidal="yes"),
+            feature(-3, path[::2], highway="steps", tidal="yes"),
+        ]
+        self.assertTrue(area(*rows, avoid=("steps",)).G[1][2]["tidal"])
+        for avoid in [("tidal",), ("tidal", "steps")]:
+            self.assertEqual(list(area(*rows, avoid=avoid).G.edges), [(2, 3)])
