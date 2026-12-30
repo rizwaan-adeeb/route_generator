@@ -351,10 +351,26 @@ def export(result, folder):
         if r.total_minutes:
             total = int(w.minutes) + r.break_minutes
             duration = f'<span class="duration">{total} min total · {r.total_minutes - total} min spare</span>'
+        shore = []
+        missing = []
+        if "coast" in r.prefer:
+            shore.append(f"{w.landscape.get('coast', 0):.0%} coastal")
+        for key, metric, label in (
+            ("beach", "beach_contact", "beach contact"),
+            ("coastal_viewpoint", "coastal_viewpoint", "coastal viewpoint"),
+        ):
+            if key in r.prefer:
+                (shore if w.landscape.get(metric) else missing).append(label)
+        shore_line = "<span>" + " · ".join(shore) + "</span>" if shore else ""
+        unmet = (
+            "<p>No mapped " + " or ".join(missing) + " on this walk.</p>"
+            if missing
+            else ""
+        )
         tabs.append(
             f'<button onclick="showWalk({i - 1})">Walk {i} · {w.km:.2f} km'
             f"<span>{ascent} · longest road {w.longest_road_m:.0f} m</span>"
-            f'{duration}<span class="finish" hidden></span></button>'
+            f'{shore_line}{duration}<span class="finish" hidden></span></button>'
         )
         start = result.area.G.nodes[w.path[0]]
         info = f"Start at {start['y']:.5f}, {start['x']:.5f}"
@@ -399,12 +415,14 @@ def export(result, folder):
             else ""
         )
         up = "" if w.ascent is None else w.ascent
-        panels.append(f"""<section data-km="{w.km}" data-up="{up}"><div><div class="canvas">{svg}</div><div class="controls"><button aria-label="Zoom in" onclick="zoom(1.35)">+</button><button aria-label="Zoom out" onclick="zoom(.74)">−</button><button onclick="resetMap()">Fit</button><div class="north">↑ N</div></div>
+        path_key = min(w.path, w.path[::-1]) if r.kind == "circular" else w.path
+        fingerprint = hashlib.sha256(",".join(map(str, path_key)).encode()).hexdigest()
+        panels.append(f"""<section data-km="{w.km}" data-up="{up}"><div data-path="{fingerprint}"><div class="canvas">{svg}</div><div class="controls"><button aria-label="Zoom in" onclick="zoom(1.35)">+</button><button aria-label="Zoom out" onclick="zoom(.74)">−</button><button onclick="resetMap()">Fit</button><div class="north">↑ N</div></div>
         <p class="road"><span></span>Mapped roads · {w.road_km:.2f} km total · longest stretch {w.longest_road_m:.0f} m</p>
         <p>{info}</p><small>Drag to pan · P parking · S start · F finish · numbers mark stops</small></div>
         <aside><div class="eyebrow">{w.difficulty} &nbsp; / &nbsp; {w.score:.0%} match</div>
         <div class="stats">{facts}</div><p>{" · ".join(w.reasons)}</p>
-        {caution}{directions}<h3>Elevation</h3>{"".join(charts)}<small>{detail}</small>
+        {unmet}{caution}{directions}<h3>Elevation</h3>{"".join(charts)}<small>{detail}</small>
         <h3>Underfoot</h3><p>{surfaces}</p><small>{note}</small>
         <h3>Along the way</h3>{"".join(itineraries)}</aside></section>""")
     template = Path(__file__).with_name("map.html").read_text()

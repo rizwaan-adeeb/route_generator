@@ -246,6 +246,7 @@ different `--seed` or raise `--limit` to 500. No match within the search limit
 does not establish impossibility. Hard limits are applied before scoring.
 In distance mode, target distance fit, average preference satisfaction and low
 repetition carry weights 35, 50 and 15, normalised over applicable components.
+When coastal preferences are selected, they receive an additional combined weight of 35. Within that group, coastline coverage counts four times as much as a single beach or viewpoint encounter.
 Timed returning walks replace distance fit with the fraction of walking time
 used, weighted 50. Untargeted open walks use directness with weight 60. Nearby unverified
 stops receive 40% preference credit. A score is a heuristic, not a probability.

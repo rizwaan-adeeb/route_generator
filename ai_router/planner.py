@@ -13,12 +13,11 @@ from .elevation import Terrain, profile
 from .graph import PATHS, PAVED, POIS, Area, project, unproject
 from .routing import generate, is_road, overlap
 
+COASTAL = {"coast", "beach", "coastal_viewpoint"}
 SETTINGS = {
     "woodland",
     "water",
-    "coast",
-    "beach",
-    "coastal_viewpoint",
+    *COASTAL,
     "urban",
     "countryside",
     "paved",
@@ -322,6 +321,15 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
     if prefs:
         score += 0.5 * sum(prefs.values()) / len(prefs)
         weight += 0.5
+    # A shared coastal preference should survive dilution by other checkboxes.
+    coastal = COASTAL.intersection(prefs)
+    if coastal:
+        # Shoreline distance matters more than touching the beach once.
+        factors = {k: 4 if k == "coast" else 1 for k in sorted(coastal)}
+        score += (
+            0.35 * sum(prefs[k] * v for k, v in factors.items()) / sum(factors.values())
+        )
+        weight += 0.35
     if request.kind != "out-and-back":
         score += 0.15 * max(0, 1 - 2 * repeat)
         weight += 0.15
@@ -590,6 +598,8 @@ class Planner:
                 )
                 and s.offset <= 40
             }
+        if not linked and {"coast", "beach"}.intersection(r.prefer):
+            via.update(area.coastal_nodes(r.prefer))
         raw = []
         baselines = {}
         for n, park in starts:
