@@ -11,20 +11,11 @@ from tempfile import TemporaryDirectory, TemporaryFile
 
 import requests
 
-from .data import KEEP, KEYS, connect, has_tidal_tags
+from .data import KEEP, KEYS, NODE_ACCESS, connect, has_tidal_tags
 from .graph import unproject
 
 OVERPASS = "https://overpass-api.de/api/interpreter"
 MAX_BYTES = 96 * 1024**2
-NODE_ACCESS = {
-    "locked",
-    "access",
-    "foot",
-    "foot:conditional",
-    "access:conditional",
-    "ford",
-    "crossing",
-}
 
 
 def _query(x, y, half):

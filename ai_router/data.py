@@ -8,6 +8,7 @@ from contextlib import closing
 from difflib import get_close_matches
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import requests
 
@@ -30,13 +31,18 @@ KEYS = {
     "shop",
     "public_transport",
 }
-KEEP = KEYS | {
-    "name",
+NODE_ACCESS = {
+    "locked",
     "access",
     "foot",
     "foot:conditional",
     "access:conditional",
-    "locked",
+    "ford",
+    "crossing",
+}
+NODE_KEYS = KEYS | NODE_ACCESS
+KEEP = NODE_KEYS | {
+    "name",
     "surface",
     "tracktype",
     "smoothness",
@@ -52,8 +58,6 @@ KEEP = KEYS | {
     "wheelchair",
     "dog",
     "oneway:foot",
-    "ford",
-    "crossing",
     "footway",
     "sac_scale",
     "informal",
@@ -97,23 +101,52 @@ def fetch(folder):
         tmp.replace(file)
 
 
+# County version 1 retained tidal tags but skipped standalone access nodes.
+COUNTY_VERSION = 2
+
+
+def ensure_access_index(folder):
+    """Upgrade legacy county maps from the local extract before routing."""
+    folder = Path(folder)
+    if not (folder / "county.sqlite").exists():
+        return
+    with closing(connect(folder)) as db:
+        if db.execute("PRAGMA user_version").fetchone()[0] >= COUNTY_VERSION:
+            return
+    index(folder)
+
+
 def index(folder):
+    folder = Path(folder)
+    src = folder / "oxfordshire.osm.pbf"
+    if not src.is_file():
+        raise FileNotFoundError(
+            "Missing county extract for access checks. Run 'python -m ai_router prepare' first."
+        )
+    with TemporaryDirectory(dir=folder) as staging:
+        tmp = Path(staging) / "index.sqlite"
+        with closing(sqlite3.connect(tmp)) as db:
+            try:
+                _build_index(db, str(src))
+            except RuntimeError as exc:
+                raise OSError(
+                    f"Could not index {src}. Check the county extract."
+                ) from exc
+            db.execute(f"PRAGMA user_version = {COUNTY_VERSION}")
+            db.commit()
+        tmp.replace(folder / "county.sqlite")
+
+
+def _build_index(db, src):
     import osmium as osm
 
-    folder = Path(folder)
-    src = str(folder / "oxfordshire.osm.pbf")
-    tmp = folder / "index.tmp"
-    db = sqlite3.connect(tmp)
     db.executescript("""
-        PRAGMA user_version = 1;
-        DROP TABLE IF EXISTS features;
-        DROP TABLE IF EXISTS metadata;
         CREATE TABLE metadata(stamp);
         CREATE TABLE features(id INTEGER, x REAL, y REAL, east REAL, north REAL,
                               label TEXT, postcode TEXT, tags TEXT, coords TEXT);
     """)
     nodes = osm.FileProcessor(src, osm.osm.NODE).with_filter(
-        osm.filter.KeyFilter(*KEYS)
+        osm.filter.KeyFilter(*NODE_KEYS)
     )
     db.execute(
         "INSERT INTO metadata VALUES (?)",
@@ -160,9 +193,6 @@ def index(folder):
         "CREATE INDEX label_idx ON features(label COLLATE NOCASE);"
         "CREATE INDEX postcode_idx ON features(postcode);"
     )
-    db.commit()
-    db.close()
-    tmp.replace(folder / "county.sqlite")
 
 
 def connect(folder):
