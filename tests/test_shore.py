@@ -94,3 +94,26 @@ class ShoreTests(unittest.TestCase):
         self.assertTrue(area(*rows, avoid=("steps",)).G[1][2]["tidal"])
         for avoid in [("tidal",), ("tidal", "steps")]:
             self.assertEqual(list(area(*rows, avoid=avoid).G.edges), [(2, 3)])
+
+    def test_coastal_anchors_spread_and_exclude_inland_nodes(self):
+        path = [(i, 100, i * 10) for i in range(1, 81)] + [(81, 400, 800)]
+        a = area(
+            feature(-1, [(90, 0, 0), (91, 0, 900)], natural="coastline"),
+            feature(-2, path, highway="path"),
+        )
+        self.assertFalse(a.coastal_nodes(("beach",)))
+        anchors = a.coastal_nodes(("coast",))
+        self.assertNotIn(81, anchors)
+        self.assertTrue(3 <= len(anchors) <= 5)
+
+    def test_beach_anchors_only_at_contact_segments(self):
+        path = [(1, -30, 0), (2, -10, 0), (3, 10, 0), (4, 30, 0)]
+        for tags, expected in [({}, {2, 3}), ({"bridge": "yes"}, set())]:
+            a = area(
+                feature(-1, [(10, 0, -100), (11, 0, 100)], natural="beach"),
+                feature(-2, path, highway="path", **tags),
+            )
+            self.assertFalse(a.coastal_nodes(("coast",)))
+            self.assertEqual(a.coastal_nodes(("beach",)), expected)
+            a.surroundings([[1, 2, 3, 4]])
+            self.assertEqual(a.G[2][3]["beach_contact"], bool(expected))

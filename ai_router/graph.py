@@ -379,13 +379,31 @@ class Area:
             )
         return self.nodes[i], float(dist)
 
-    def surroundings(self, paths):
-        # Sample only the edges used by candidates. Split long segments into <=25 m pieces.
-        edges = list({tuple(sorted(edge)) for p in paths for edge in pairwise(p)})
-        if not edges:
-            return
+    def coastal_nodes(self, prefer):
+        """Seed the route search without requiring a coastal detour."""
+        nodes = set()
+        if "beach" in prefer and self._accessible_beaches:
+            edges = list(self.G.edges)
+            self._mark_beach_contacts(edges)
+            nodes.update(
+                n for edge in edges if self.G.edges[edge]["beach_contact"] for n in edge
+            )
+        if "coast" in prefer and self.land["coast"]:
+            # One anchor per grid cell keeps dense promenades from dominating.
+            size = max(250, self.radius / 6)
+            hits, _ = sh.STRtree(self.land["coast"]).query(
+                sh.points(self.tree.data),
+                predicate="dwithin",
+                distance=DISTANCES["coast"],
+            )
+            cells = np.floor(self.tree.data[hits] / size)
+            _, indices = np.unique(cells, axis=0, return_index=True)
+            nodes.update(self.nodes[i] for i in hits[indices])
+        return nodes
+
+    def _mark_beach_contacts(self, edges):
         contacts = set()
-        if self._accessible_beaches:
+        if edges and self._accessible_beaches:
             segments = sh.linestrings(
                 [[self.G.nodes[n]["xy"] for n in edge] for edge in edges]
             )
@@ -397,6 +415,15 @@ class Area:
         for i, edge in enumerate(edges):
             e = self.G.edges[edge]
             e["beach_contact"] = i in contacts and not (e["bridge"] or e["tunnel"])
+
+    def surroundings(self, paths):
+        # Sample only the edges used by candidates. Split long segments into <=25 m pieces.
+        edges = list({tuple(sorted(edge)) for p in paths for edge in pairwise(p)})
+        if not edges:
+            return
+        self._mark_beach_contacts(
+            [edge for edge in edges if "beach_contact" not in self.G.edges[edge]]
+        )
         samples = []
         counts = []
         for u, v in edges:
