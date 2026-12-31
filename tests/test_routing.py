@@ -1,9 +1,10 @@
 import unittest
+from itertools import pairwise
 from unittest.mock import patch
 
 import networkx as nx
 
-from ai_router.routing import _tree, generate, overlap
+from ai_router.routing import _join_arms, _tree, generate, overlap
 
 
 def graph(*edges):
@@ -29,6 +30,26 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(
             len(paths), len({min(tuple(p), tuple(reversed(p))) for p in paths})
         )
+
+    def test_two_shortcuts_hide_the_complete_perimeter(self):
+        # Both short diagonals attract the shortest-path trees. Only the
+        # five outer edges give a 500 m loop without retracing.
+        ring = [(u, (u + 1) % 5, 100) for u in range(5)]
+        g = graph(*ring, (0, 2, 80), (1, 3, 80))
+        paths = generate(g, 0, "circular", 500, max_repeat=0, limit=1)
+        self.assertEqual(paths, [[0, 1, 2, 3, 4, 0]])
+        self.assertEqual(overlap(g, paths[0]), 0)
+
+    def test_complementary_arms_visit_each_interior_node_once(self):
+        loops = [(0, 1, 2, 3, 4, 5, 0), (0, 6, 4, 7, 8, 2, 9, 0)]
+        g = graph(*((u, v, 100) for path in loops for u, v in pairwise(path)))
+        joins = list(_join_arms(g, loops, 600, 0))
+        self.assertTrue(joins)
+        self.assertLessEqual(len(joins), 6)  # one per pair of four directed arms
+        for loop in joins:
+            self.assertEqual(loop[0], loop[-1])
+            self.assertTrue(nx.is_simple_path(g, loop[:-1]))
+            self.assertEqual(nx.path_weight(g, loop, "length"), 600)
 
     def test_poi_detour_to_dead_end_counted_in_loop(self):
         g = graph((0, 1, 70), (1, 2, 70), (2, 0, 70), (0, 3, 20))

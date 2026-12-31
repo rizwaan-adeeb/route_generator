@@ -142,6 +142,42 @@ def _complete_stops(G, paths, required, linked, returning, offroad):
         yield direct + direct[-2::-1] if returning else direct
 
 
+def _join_arms(G, loops, target, tolerance):
+    """Join two simple approaches at a junction without a new graph search."""
+    arms = []
+    for loop in loops:
+        for leg in (loop, loop[::-1]):
+            prefix = {leg[0]: (0, 0.0)}
+            length = 0.0
+            for i, (u, v) in enumerate(pairwise(leg), 1):
+                if v in prefix:
+                    break
+                length += G[u][v]["length"]
+                prefix[v] = (i, length)
+            for other, back in arms:
+                if leg[1] == other[1]:
+                    continue
+                # A junction only works if no earlier outward vertex is also
+                # on the return. Keep the nearest matching split per pair.
+                stop = len(back)
+                best = None
+                for node, (i, dist) in prefix.items():
+                    if not i or node not in back:
+                        continue
+                    j, tail = back[node]
+                    if j < stop:
+                        stop = j
+                        error = abs(dist + tail - target)
+                        if error <= tolerance + 1e-6 and (not best or error < best[0]):
+                            best = error, i, j
+                        if j == 1:
+                            break
+                if best:
+                    _, i, j = best
+                    yield leg[:i] + other[j::-1]
+            arms.append((leg, prefix))
+
+
 def generate(
     G,
     start,
@@ -434,6 +470,15 @@ def generate(
 
             tail = nx.bidirectional_dijkstra(G, tip, start, weight=returning_cost)[1]
             add(leg + tail[1:])
+
+    if (
+        circular
+        and not distance_ceiling
+        and sum(rank == 1 for rank, _ in candidates.values()) < 5
+    ):
+        seeds = nsmallest(12, candidates, key=candidates.get)
+        for loop in _join_arms(G, seeds, target, tolerance_m):
+            add(loop)
 
     if sum(required.values()) > 1:
         seeds = sorted(candidates, key=candidates.get)
