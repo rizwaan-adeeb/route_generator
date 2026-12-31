@@ -108,7 +108,27 @@ def main():
         action="store_true",
         help="fail on changed feasibility or fewer hits than baseline",
     )
+    parser.add_argument(
+        "--holdout",
+        action="store_true",
+        help="check out-and-back on grid seeds 100–174",
+    )
     args = parser.parse_args()
+    if args.holdout:
+        graphs = [
+            (seed, graph)
+            for seed in range(100, 175)
+            if nx.is_connected(graph := grid(seed))
+        ]
+        total, default, anchors = evaluate(graphs, "out-and-back", args.misses)
+        print(
+            f"{len(graphs)} holdout grids, {default}/{total} default hits, {anchors}/{total} anchor hits"
+        )
+        if args.check and (
+            len(graphs) != 58 or total != 379 or default < 252 or anchors < 371
+        ):
+            raise SystemExit("Holdout benchmark fell below its Phase 3 baseline.")
+        return
     graphs = [
         (seed, graph) for seed in range(25) if nx.is_connected(graph := grid(seed))
     ]
