@@ -55,3 +55,26 @@ Run `.venv/bin/python -m benchmarks.exact --check --holdout` for seeds
 100–174. Both comparisons use the same 40-candidate budget. The cached
 7 km Nefyn and 90-minute Christmas Common cases returned the same
 ordered walks and rejection counts in both versions.
+
+## Phase 5 circular route results
+
+When a distance-based circular search has fewer than five qualifying
+candidates, it can join two legs from its existing candidates at a shared
+junction. Each joined route is a simple loop with no repeated edges.
+The search pairs at most 24 directed legs and adds at most one candidate
+per pair. It uses the existing candidate budget and performs no extra
+graph traversals. Timed searches keep their previous sampling.
+
+| Simple loop discovery | Phase 4 | Phase 5 |
+| --- | ---: | ---: |
+| Original grids, default search | 26/29 | 29/29 |
+| Holdout grids, default search | 85/117 | 110/117 |
+| Holdout grids, all-node anchor diagnostic | 85/117 | 108/117 |
+
+Run `.venv/bin/python -m benchmarks.exact --check --loop-holdout` for the
+circular holdout on seeds 100–174. Run `.venv/bin/python -m benchmarks.circular`
+to compare cached-map search time, displayed distances, repeated distance
+and longest road sections. The sampled Nefyn and Watlington searches
+kept the same displayed routes. The 500 m road cap on the 8 km Nefyn loop
+still produced zero matches. This benchmark does not establish feasibility
+when the planner returns no walk.
