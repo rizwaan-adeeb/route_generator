@@ -18,6 +18,7 @@ def search(planner, request):
         (
             walk.path,
             walk.summary(),
+            walk.score,
             walk.landscape,
             walk.warnings,
             walk.coastal_notes,
