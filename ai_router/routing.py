@@ -335,7 +335,15 @@ def generate(
     # Without a target, the two-tree search already includes direct POI visits.
     if target_m is not None:
         anchors = sample(((d[u], u, u) for u in reachable), target / 3, 6)
-        if circular and len(anchors) < 6:
+        # A shorter direct approach to every turnaround can hide a valid
+        # longer outward leg. Only spend spare waypoint searches when no
+        # direct distance candidate fits. Leave timed sampling unchanged.
+        need_detour = (
+            returning
+            and not distance_ceiling
+            and not any(rank == 1 for rank, _ in candidates.values())
+        )
+        if (circular or need_detour) and len(anchors) < 6:
             ordinary = ((d[u], u, u) for u in d if u != start and u not in pois)
             anchors.extend(sample(ordinary, target / 3, 6 - len(anchors)))
         base_loops = list(candidates) if circular and reachable else []

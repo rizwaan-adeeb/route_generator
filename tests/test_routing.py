@@ -1,8 +1,9 @@
 import unittest
+from unittest.mock import patch
 
 import networkx as nx
 
-from ai_router.routing import generate, overlap
+from ai_router.routing import _tree, generate, overlap
 
 
 def graph(*edges):
@@ -42,6 +43,31 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(
             generate(g, 0, "out-and-back", 300, limit=1), [[0, 1, 2, 1, 0]]
         )
+
+    def test_outward_detour_without_suggested_stops(self):
+        # The shortest approaches turn back after 300 or 350 m. The two
+        # 300 m edges form an exact 600 m outward leg via the middle node.
+        g = graph((0, 1, 300), (1, 2, 300), (0, 2, 350))
+        paths = generate(g, 0, "out-and-back", 1200, limit=1)
+        self.assertEqual(paths, [[0, 1, 2, 1, 0]])
+        self.assertEqual(nx.path_weight(g, paths[0], "length"), 1200)
+        self.assertEqual(overlap(g, paths[0]), 0.5)
+
+    def test_extra_approaches_only_when_direct_distance_candidates_miss(self):
+        g = graph(*[(0, n, 300) for n in range(1, 21)])
+        for target, timed in [(600, False), (1200, True), (1200, False)]:
+            with (
+                self.subTest(target=target, timed=timed),
+                patch("ai_router.routing._tree", wraps=_tree) as search,
+            ):
+                paths = generate(g, 0, "out-and-back", target, distance_ceiling=timed)
+                # A star cannot add an outward detour without revisiting start.
+                self.assertTrue(paths)
+                self.assertTrue(all(len(p) == 3 and p == p[::-1] for p in paths))
+                if target == 600 or timed:
+                    self.assertEqual(search.call_count, 1)
+                else:
+                    self.assertLessEqual(search.call_count, 7)
 
     def test_poi_can_extend_outward_walk_beyond_shortest_tree(self):
         g = graph((0, 1, 50), (1, 2, 60), (0, 2, 80), (2, 3, 100))
