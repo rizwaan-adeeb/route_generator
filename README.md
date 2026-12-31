@@ -311,3 +311,13 @@ Choose **Nefyn coast · 7 km** and plan the walk, or use the preferences with an
 ## Streamlit route generator
 
 The separate web application in `web_app.py` generates routes between an origin and a destination. Install its dependencies from `requirements.txt` and run `streamlit run web_app.py`.
+
+## Megaliths
+
+Choose **Megaliths** under **Prefer along the way** or make it a required
+stop. The planner uses [OpenStreetMap's megalith tags](https://wiki.openstreetmap.org/wiki/Key:megalith_type)
+for sites such as standing stones, stone circles and dolmens. A mapped path
+can meet a site without entering it. Check local access before visiting.
+
+Megalith searches can refresh an older regional cache. The
+[Megalithic Portal](https://www.megalithic.co.uk/) remains a separate reference.

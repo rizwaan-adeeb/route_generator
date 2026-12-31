@@ -432,6 +432,8 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
         max(abs(a - b) for a, b in zip(p, area.centre)) > area.radius - 100 for p in xy
     ):
         warnings.append("Approaches local map boundary")
+    if getattr(area, "old_megalith_index", False):
+        warnings.append("This older map may omit megaliths. Reconnect to refresh it.")
     if up is None:
         warnings.append("No complete terrain coverage")
     if any(e["bridge"] or e["tunnel"] for e in edges):
@@ -696,10 +698,16 @@ class Planner:
                 area = self._area(db, version, start, radius, r.avoid, indexed)
                 area.tidal_data = indexed
         if not local:
-            from .localmaps import map_folder
+            from .localmaps import has_megalith_tags, map_folder
+
+            seek_megaliths = "megalith" in r.prefer or "megalith" in r.require
 
             folder = map_folder(
-                self.data, start, radius, refresh_tides="tidal" in r.avoid
+                self.data,
+                start,
+                radius,
+                refresh_tides="tidal" in r.avoid,
+                refresh_megaliths=seek_megaliths,
             )
             version = _map_version(folder)
             with closing(connect(folder)) as db:
@@ -710,6 +718,12 @@ class Planner:
                     )
                 area = self._area(db, version, start, radius, r.avoid, indexed)
                 area.tidal_data = indexed
+                if seek_megaliths and not has_megalith_tags(db):
+                    if "megalith" in r.require:
+                        raise ValueError(
+                            "This cached map needs a refresh to find required megaliths. Reconnect and retry."
+                        )
+                    area.old_megalith_index = True
         area.downloaded = not local
         area.northern = -8.3 <= lon <= -5.4 and 53.95 <= lat <= 55.35
         terrain = self.terrain

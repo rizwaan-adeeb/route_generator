@@ -15,6 +15,7 @@ from .data import KEEP, KEYS, NODE_ACCESS, connect, has_tidal_tags
 from .graph import unproject
 
 OVERPASS = "https://overpass-api.de/api/interpreter"
+MEGALITH_INDEX_VERSION = 2
 MAX_BYTES = 96 * 1024**2
 
 
@@ -56,7 +57,7 @@ def _index(stream, path):
     stream.seek(0)
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
-            PRAGMA user_version = 1;
+            PRAGMA user_version = 2;
             CREATE TABLE metadata(stamp);
             CREATE TABLE features(id INTEGER, x REAL, y REAL, east REAL, north REAL,
                                   label TEXT, postcode TEXT, tags TEXT, coords TEXT);
@@ -125,7 +126,19 @@ def _index(stream, path):
         db.commit()
 
 
-def map_folder(root, centre, radius, on_download=None, *, refresh_tides=False):
+def has_megalith_tags(db):
+    return db.execute("PRAGMA user_version").fetchone()[0] >= MEGALITH_INDEX_VERSION
+
+
+def map_folder(
+    root,
+    centre,
+    radius,
+    on_download=None,
+    *,
+    refresh_tides=False,
+    refresh_megaliths=False,
+):
     """Prefer a tide-aware index. Legacy maps remain usable if refresh fails."""
     regions = Path(root) / "regions"
     cx, cy = centre
@@ -139,6 +152,7 @@ def map_folder(root, centre, radius, on_download=None, *, refresh_tides=False):
         if max(abs(x - cx), abs(y - cy)) + radius <= half:
             cached.append((half, path.parent))
     legacy = None
+    legacy_has_tides = False
     for _, folder in sorted(cached):
         try:
             with closing(connect(folder)) as db:
@@ -148,15 +162,17 @@ def map_folder(root, centre, radius, on_download=None, *, refresh_tides=False):
                         "SELECT id,coords,tags FROM features LIMIT 1"
                     ).fetchone()
                 ):
-                    if has_tidal_tags(db):
+                    tides = has_tidal_tags(db)
+                    if tides and (not refresh_megaliths or has_megalith_tags(db)):
                         return folder
-                    if legacy is None:
+                    if legacy is None or (tides and not legacy_has_tides):
                         legacy = folder
+                        legacy_has_tides = tides
         except (OSError, sqlite3.Error):
             # Never depend on a damaged file when another region is available.
             continue
 
-    if legacy and not refresh_tides:
+    if legacy and not (refresh_tides or refresh_megaliths):
         return legacy
     if on_download:
         on_download()

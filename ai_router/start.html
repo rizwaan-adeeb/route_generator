@@ -247,7 +247,7 @@ function choices(group,labels,checked=[]){
     count.hidden=true;pair.append(label,count);$('#require').append(pair);
   }
 }
-const stops={viewpoint:'Viewpoint',pub:'Pub',cafe:'Café',bench:'Bench',toilets:'Toilets',picnic_site:'Picnic spot',drinking_water:'Drinking water'};
+const stops={viewpoint:'Viewpoint',megalith:'Megaliths',pub:'Pub',cafe:'Café',bench:'Bench',toilets:'Toilets',picnic_site:'Picnic spot',drinking_water:'Drinking water'};
 choices('prefer',{woodland:'Woodland',offroad:'More footpaths',water:'By water',coast:'Coastal paths',beach:'Beach access',coastal_viewpoint:'Coastal viewpoints',countryside:'Countryside',flat:'Flatter terrain',...stops},['woodland','offroad','viewpoint']);
 choices('require',stops);
 choices('avoid',{tidal:'Mapped tidal sections',stiles:'Stiles and kissing gates',steps:'Steps',roads:'Roads',soft:'Soft surfaces',unpaved:'Unpaved or unknown surfaces',dogs_restricted:'Posted dog restrictions'});
