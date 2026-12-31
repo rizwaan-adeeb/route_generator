@@ -208,6 +208,8 @@ class Area:
         self._accessible_beaches = []
         tidal_nodes = set()
         tidal_edges = set()
+        blocked_edges = set()
+        terrain_tags = []
         self.labels = []
         pending = []
         banned = set()
@@ -237,13 +239,24 @@ class Area:
                 "city",
                 "locality",
             )
-            if not (walk or land or poi or place or (tidal and h and ident < 0)):
+            sac = t.get("sac_scale")
+            informal = t.get("informal") in ("yes", "true", "1")
+            restricted_way = ident < 0 and h and blocked(t)
+            tagged_way = (
+                ident < 0 and h and (tidal or sac or informal or restricted_way)
+            )
+            if not (walk or land or poi or place or tagged_way):
                 continue
             points = json.loads(coords)
             ids, lons, lats = zip(*points)
             # A filtered way may overlap another walkable way exactly.
-            if tidal and h and ident < 0:
-                tidal_edges.update(pairwise(ids))
+            if tagged_way:
+                if restricted_way:
+                    blocked_edges.update(pairwise(ids))
+                if tidal:
+                    tidal_edges.update(pairwise(ids))
+                if sac or informal:
+                    terrain_tags.append((ids, sac, informal))
             px, py = project(lons, lats)
             xy = list(zip(px, py))
             if place and t.get("name"):
@@ -314,12 +327,26 @@ class Area:
             for edge in tidal_edges:
                 if G.has_edge(*edge):
                     G.edges[edge]["tidal"] = True
+        G.remove_edges_from(blocked_edges)
         G.remove_nodes_from(banned)
         G.remove_nodes_from(list(nx.isolates(G)))
         if not G:
             raise ValueError(
                 "No usable paths in the local map. Check coverage or filters."
             )
+        # A single graph edge can represent several overlapping OSM ways.
+        # Retain every reported difficulty, regardless of insertion order.
+        for ids, sac, informal in terrain_tags:
+            for u, v in pairwise(ids):
+                if not G.has_edge(u, v):
+                    continue
+                edge = G[u][v]
+                if sac:
+                    edge["sac_scale"] = ";".join(
+                        filter(None, (edge.get("sac_scale"), sac))
+                    )
+                if informal:
+                    edge["informal"] = "yes"
         self.nodes = list(G)
         self.tree = cKDTree([G.nodes[n]["xy"] for n in self.nodes])
         self.stops = []

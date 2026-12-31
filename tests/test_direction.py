@@ -66,6 +66,20 @@ class DirectionTests(unittest.TestCase):
         for w in (self.walk, reverse_loop(self.walk)):
             self.assertEqual(arrivals(self.area.G, w), [(0, 2), (0.2, 0), (0.6, 1)])
 
+    def test_terrain_and_warnings_follow_both_directions(self):
+        self.walk.warnings.append("Steep path & steps")
+        self.walk.technical = "hard"
+        with TemporaryDirectory() as folder:
+            report = self.result.export(folder).read_text()
+            self.assertIn("Terrain <strong>hard</strong>", report)
+            self.assertIn("Steep path &amp; steps", report)
+            for suffix in ("", "-reverse"):
+                desc = ET.parse(Path(folder) / f"walk-1{suffix}.gpx").findtext(
+                    ".//{*}desc"
+                )
+                self.assertIn("Terrain hard", desc)
+                self.assertIn("Steep path & steps", desc)
+
     def test_garmin_names_omit_search_and_distinguish_direction(self):
         self.result.request.start = "Private postcode"
         with TemporaryDirectory() as folder:

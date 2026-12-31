@@ -173,6 +173,12 @@ python3 -m venv .venv
 .venv/bin/python -m ai_router plan --help
 ```
 
+On first launch after the access update, the planner rebuilds older Oxfordshire
+indexes from the local PBF. This needs temporary disk space for a second index.
+The old file stays in place until the new one is complete. If the source is
+missing, run the preparation command above. Regional downloads already included
+standalone access nodes. Regenerate saved walks to apply the new checks.
+
 Preparation downloads missing source files and builds a county-wide index of
 nodes, ways, path attributes, places, facilities and landscape features. Rebuild
 with the same files to stay on the same snapshot. For a refresh, use a fresh
@@ -222,8 +228,28 @@ by Git. Earlier all-mode OSMnx responses in the original repository are preserve
   50 m grid and smoothed with a one-sample Gaussian. Missing heights fail any
   terrain/time requirement. Small hills, steep steps, bridges and tunnels can
   be misrepresented. In distance mode time is 12 minutes/km plus 10 minutes per 100 m
-  climbed, excluding breaks. Easy means at most 90 min and 150 m up,
-  moderate at most 210 min and 450 m up, hard otherwise.
+  climbed, excluding breaks. Set **Maximum estimated gradient (%)** in the
+  advanced limits to filter both climbs and descents. This is a percentage
+  slope, so 10% means 10 metres of height change per 100 horizontal metres.
+
+## Reading the difficulty estimate
+
+- **Physical effort** uses estimated moving time and ascent. Easy allows up
+  to 90 minutes and 150 m up. Moderate allows up to 210 minutes and 450 m up.
+  Anything beyond those limits is hard.
+- **Terrain** uses the steepest estimated gradient in either direction. At
+  12% it becomes at least moderate and at 25% it becomes hard. A mapped
+  informal path or mountain hiking grade raises the minimum to moderate.
+  Demanding mountain hiking or any alpine hiking grade means hard.
+- **Overall difficulty** uses the higher of the two ratings. Missing heights
+  or an unrecognised mapped hiking grade make the overall rating unknown.
+  The CLI `--difficulty` matches the overall rating exactly.
+
+These thresholds are planner heuristics. Without a mapped hiking grade, the
+estimate relies on slope and any informal path tags. Short steep pitches,
+exposure, obstructions and surface conditions may be missing. Read the route
+checks before exporting. GPX descriptions include the warnings, but watches
+may omit them.
 
 ## Search and limitations
 

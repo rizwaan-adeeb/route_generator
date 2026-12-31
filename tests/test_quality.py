@@ -174,6 +174,7 @@ class QualityTests(unittest.TestCase):
         r = Request("A", kind="point-to-point", end="B", max_road_m=0)
         with (
             patch("ai_router.planner.connect", return_value=Mock()),
+            patch("ai_router.planner.ensure_access_index"),
             patch("ai_router.planner.has_tidal_tags", return_value=True),
             patch("ai_router.planner.Area", return_value=self.area),
             patch("ai_router.planner.locate", return_value=(-1, 51.7)),
@@ -211,6 +212,7 @@ class QualityTests(unittest.TestCase):
         ]
         with (
             patch("ai_router.planner.connect", return_value=Mock()),
+            patch("ai_router.planner.ensure_access_index"),
             patch("ai_router.planner.has_tidal_tags", return_value=True),
             patch("ai_router.planner.Area", return_value=self.area),
             patch("ai_router.planner.locate", return_value=(-1, 51.7)),

@@ -125,6 +125,7 @@ iframe{width:100%;height:80vh;border:1px solid var(--line);border-radius:14px;ma
 <div class="grid limits">
 <label>Distance tolerance (± km)<input name="tolerance_km" type="number" value="1" min=".1" max="3" step="any" required></label>
 <label>Maximum walking time (min)<input name="max_minutes" type="number" min="1" max="1440" placeholder="Excludes breaks"></label>
+<label>Maximum estimated gradient (%)<input name="max_grade" type="number" step="any" min="0" max="100" placeholder="No limit"><small>Applies uphill and downhill. Smoothed heights can miss short, steep sections.</small></label>
 <label>Longest continuous road section (m)<input name="max_road_m" type="number" min="0" max="20000" placeholder="No limit"><small>Based on mapped road types. Footways may run beside roads.</small></label>
 </div>
 <fieldset><legend>Required stops</legend><div class="row choices" id="require"></div><small class="hint">Select each stop, then choose how many you need. Only stops connected to a mapped path qualify. Choose a preference instead if nearby is enough.</small></fieldset>
@@ -254,9 +255,9 @@ function sync(){
   const open=fields.kind.value==='point-to-point', parking=fields.parking.value!=='none';
   fields.end.disabled=fields.end.parentElement.hidden=!open;fields.end.required=open;
   fields.radius_km.disabled=fields.radius_km.parentElement.hidden=!parking;
-  const cap=fields.max_road_m.value;
+  const cap=fields.max_road_m.value, grade=fields.max_grade.value;
   const required=[...form.querySelectorAll('[name=require]:checked')].map(box=>stops[box.value]);
-  $('#roadSummary').textContent=(cap?' · '+cap+' m road limit':'')+(required.length?' · Required '+required.join(', '):'')+(form.querySelector('[name=avoid][value=tidal]').checked?' · Avoid mapped tidal sections':'');
+  $('#roadSummary').textContent=(cap?' · '+cap+' m road limit':'')+(grade?' · '+grade+'% gradient limit':'')+(required.length?' · Required '+required.join(', '):'')+(form.querySelector('[name=avoid][value=tidal]').checked?' · Avoid mapped tidal sections':'');
   $('#parkingHint').textContent=parking?'The walk starts at a car park near your chosen place. Check charges and availability.':'The walk starts at the nearest mapped path node.';
   document.querySelectorAll('.stop').forEach(pair=>pair.lastChild.hidden=!pair.querySelector('input').checked);
   const timed=fields.plan_by.value==='time';

@@ -123,6 +123,7 @@ def parse_request(body):
         limit=40,
         tolerance_km=number("tolerance_km", 0.1, 3, 1),
         max_ascent=number("max_ascent", 0, 5000),
+        max_grade=number("max_grade", 0, 100),
         max_minutes=number("max_minutes", 1, 1440),
         max_road_m=number("max_road_m", 0, 20000),
         parking=parking != "none",
@@ -349,6 +350,7 @@ def main():
         )
 
     try:
+        planner = Planner()
         places = [
             *place_names("data"),
             *(
@@ -356,7 +358,6 @@ def main():
                 for p in sorted(Path("data/postcodes").glob("*.json"))
             ),
         ]
-        planner = Planner()
         if not planner.terrain.tiles:
             raise BadZipFile("No terrain tiles in archive")
     except DATA_ERRORS as exc:

@@ -89,7 +89,7 @@ def main():
         del args["prefer"]
     try:
         result = Planner(folder).plan(Request(**args))
-    except (ValueError, FileNotFoundError) as exc:
+    except (ValueError, OSError) as exc:
         parser.error(str(exc))
     if not result.walks:
         reasons = ", ".join(
@@ -105,7 +105,8 @@ def main():
             total = int(w.minutes) + result.request.break_minutes
             timing = f" · {total} min including break · {result.request.total_minutes - total} min spare"
         print(f"{i}. {w.summary()}{timing}")
-        for warning in w.coastal_notes:
+        print(f"    Physical effort {w.effort} · Terrain {w.technical}")
+        for warning in (*w.coastal_notes, *w.warnings):
             print("   ", warning)
     print(result.export(out).resolve())
 

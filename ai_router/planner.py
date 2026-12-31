@@ -7,7 +7,7 @@ from itertools import pairwise
 from math import ceil, dist, inf, isfinite
 from pathlib import Path
 
-from .data import connect, county_boundary, has_tidal_tags
+from .data import connect, county_boundary, ensure_access_index, has_tidal_tags
 from .data import uk_location as locate
 from .elevation import Terrain, profile
 from .graph import PATHS, PAVED, POIS, Area, project, unproject
@@ -146,6 +146,8 @@ class Walk:
     road_km: float = 0.0
     longest_road_m: float = 0.0
     coastal_notes: tuple = ()
+    effort: str = "unknown"
+    technical: str = "unknown"
 
     def summary(self):
         physical = (
@@ -202,6 +204,49 @@ def _roads(edges, circular):
     return total / 1000, longest
 
 
+_LEVELS = ("easy", "moderate", "hard")
+_SAC = {
+    "hiking": 0,
+    "mountain_hiking": 1,
+    "demanding_mountain_hiking": 2,
+    "alpine_hiking": 2,
+    "demanding_alpine_hiking": 2,
+    "difficult_alpine_hiking": 2,
+}
+
+
+def _technical(edges, grade):
+    """Estimate terrain difficulty from the steepest ascent or descent and mapped tags."""
+    warnings = []
+    levels = {
+        tag.strip()
+        for edge in edges
+        if edge.get("sac_scale")
+        for tag in edge["sac_scale"].split(";")
+    }
+    unknown = bool(levels - _SAC.keys())
+    if unknown:
+        warnings.append("Unrecognised hiking grade. Check terrain before setting out.")
+    hardest = next((tag for tag in reversed(_SAC) if tag in levels), None)
+    severity = _SAC.get(hardest, 0)
+    if severity:
+        warnings.append(
+            f"The map marks {hardest.replace('_', ' ')} on this route. Check skills and equipment."
+        )
+    if any(edge.get("informal") == "yes" for edge in edges):
+        warnings.append("Includes an informal path. Check access and conditions.")
+        severity = max(severity, 1)
+    # Classify the displayed estimate so rounding cannot hide a threshold.
+    if grade is not None:
+        grade = round(grade, 1)
+    if grade is not None and grade >= 12:
+        warnings.append(
+            f"Steep section with an estimated peak gradient of {grade:.1f}% uphill or downhill."
+        )
+        severity = max(severity, 2 if grade >= 25 else 1)
+    return ("unknown" if grade is None or unknown else _LEVELS[severity]), warnings
+
+
 def analyse(area, path, request, terrain, parking, baseline=None, rejections=None):
     def reject(reason):
         if rejections is not None:
@@ -251,7 +296,7 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
             return reject("total_minutes")
     else:
         minutes = 12 * km + up / 10 if up is not None else None
-    difficulty = (
+    effort = (
         "unknown"
         if minutes is None
         else "easy"
@@ -259,6 +304,12 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
         else "moderate"
         if minutes <= 210 and up <= 450
         else "hard"
+    )
+    technical, warnings = _technical(edges, grade)
+    difficulty = (
+        "unknown"
+        if "unknown" in (effort, technical)
+        else max(effort, technical, key=_LEVELS.index)
     )
     for observed, key in [
         (up, "max_ascent"),
@@ -374,7 +425,6 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
         coast_notes.append(
             "Tidal hazards may be unmapped. Check local tides and your return route. No live tide data."
         )
-    warnings = []
     if any(
         max(abs(a - b) for a, b in zip(p, area.centre)) > area.radius - 100 for p in xy
     ):
@@ -414,6 +464,8 @@ def analyse(area, path, request, terrain, parking, baseline=None, rejections=Non
         road_km,
         longest_road_m,
         tuple(coast_notes),
+        effort,
+        technical,
     )
 
 
@@ -465,6 +517,7 @@ def diverse(G, walks, number):
 class Planner:
     def __init__(self, data="data"):
         self.data = Path(data)
+        ensure_access_index(self.data)
         self.terrain = Terrain(data)
 
     def plan(self, request, number=3):

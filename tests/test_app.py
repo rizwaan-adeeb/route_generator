@@ -31,6 +31,16 @@ class FormTests(TestCase):
             parse_request(b"start=Watlington&kind=point-to-point&end=Pyrton").km
         )
 
+    def test_gradient_limit(self):
+        for value in (b"0", b"12.5", b"100"):
+            self.assertEqual(
+                parse_request(FORM + b"&max_grade=" + value).max_grade, float(value)
+            )
+        self.assertIsNone(parse_request(FORM + b"&max_grade=").max_grade)
+        for value in (b"-1", b"101", b"nan", b"steep"):
+            with self.assertRaises(ValueError):
+                parse_request(FORM + b"&max_grade=" + value)
+
     def test_timed_form(self):
         base = b"start=Watlington&plan_by=time&total_minutes=120"
         r = parse_request(base + b"&speed_kmh=4&break_minutes=20&require=pub")

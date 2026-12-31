@@ -65,6 +65,7 @@ class CoastalWalkTests(unittest.TestCase):
     def test_avoid_refuses_legacy_fallback(self):
         with (
             patch("ai_router.planner.connect", return_value=Mock()),
+            patch("ai_router.planner.ensure_access_index"),
             patch("ai_router.planner.has_tidal_tags", return_value=False),
             patch("ai_router.localmaps.map_folder", return_value="legacy"),
             patch("ai_router.planner.Terrain"),

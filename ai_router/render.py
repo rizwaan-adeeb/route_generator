@@ -26,8 +26,14 @@ def gpx(G, w, title):
     )
     trk = ET.SubElement(root, "trk")
     ET.SubElement(trk, "name").text = title
-    if w.coastal_notes:
-        ET.SubElement(trk, "desc").text = " ".join(w.coastal_notes)
+    ET.SubElement(trk, "desc").text = " · ".join(
+        [
+            f"Estimated effort {w.effort}",
+            f"Terrain {w.technical}",
+            *w.coastal_notes,
+            *w.warnings,
+        ]
+    )
     seg = ET.SubElement(trk, "trkseg")
     d, z = w.profile
     walked = 0
@@ -369,7 +375,7 @@ def export(result, folder):
         )
         tabs.append(
             f'<button onclick="showWalk({i - 1})">Walk {i} · {w.km:.2f} km'
-            f"<span>{ascent} · longest road {w.longest_road_m:.0f} m</span>"
+            f"<span>{w.difficulty.capitalize()} · {ascent} · longest road {w.longest_road_m:.0f} m</span>"
             f'{shore_line}{duration}<span class="finish" hidden></span></button>'
         )
         start = result.area.G.nodes[w.path[0]]
@@ -402,7 +408,9 @@ def export(result, folder):
             for k, v in sorted(w.surfaces.items(), key=lambda kv: -kv[1])
             if v >= 0.005
         )
-        note = " · ".join(map(escape, w.warnings))
+        checks = " · ".join(map(escape, w.warnings))
+        if checks:
+            checks = f'<p class="caution"><strong>Route checks</strong><br>{checks}</p>'
         coast = list(map(escape, w.coastal_notes))
         if w.landscape.get("beach_contact"):
             coast.insert(0, "Amber marks possible beach access. Check signs.")
@@ -422,8 +430,10 @@ def export(result, folder):
         <p>{info}</p><small>Drag to pan · P parking · S start · F finish · numbers mark stops</small></div>
         <aside><div class="eyebrow">{w.difficulty} &nbsp; / &nbsp; {w.score:.0%} match</div>
         <div class="stats">{facts}</div><p>{" · ".join(w.reasons)}</p>
-        {unmet}{caution}{directions}<h3>Elevation</h3>{"".join(charts)}<small>{detail}</small>
-        <h3>Underfoot</h3><p>{surfaces}</p><small>{note}</small>
+        <p>Physical effort <strong>{w.effort}</strong> · Terrain <strong>{w.technical}</strong></p>
+        <small>Estimates use time, ascent, mapped path tags and slopes in both directions. Check local conditions and access.</small>
+        {unmet}{caution}{checks}{directions}<h3>Elevation</h3>{"".join(charts)}<small>{detail}</small>
+        <h3>Underfoot</h3><p>{surfaces}</p>
         <h3>Along the way</h3>{"".join(itineraries)}</aside></section>""")
     template = Path(__file__).with_name("map.html").read_text()
     values = {
