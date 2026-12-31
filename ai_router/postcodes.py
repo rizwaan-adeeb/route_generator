@@ -22,12 +22,18 @@ def _point(record, code):
     return lon, lat
 
 
-def resolve(root, value):
-    """Return (longitude, latitude), or None for place names and coordinates."""
+def postcode_key(value):
+    """Return a compact key only for full UK postcode inputs."""
     if not isinstance(value, str) or not value.isascii():
         return None
     code = "".join(value.upper().split())
-    if not _POSTCODE.fullmatch(code):
+    return code if _POSTCODE.fullmatch(code) else None
+
+
+def resolve(root, value):
+    """Return (longitude, latitude), or None for place names and coordinates."""
+    code = postcode_key(value)
+    if not code:
         return None
     path = Path(root) / "postcodes" / (code + ".json")
     try:

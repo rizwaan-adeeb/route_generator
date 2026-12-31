@@ -12,6 +12,8 @@ from tempfile import TemporaryDirectory
 
 import requests
 
+from .postcodes import postcode_key, resolve
+
 PBF = "https://download.geofabrik.de/europe/united-kingdom/england/oxfordshire-latest.osm.pbf"
 TERRAIN = "https://api.os.uk/downloads/v1/products/Terrain50/downloads"
 KEYS = {
@@ -238,8 +240,6 @@ def county_boundary():
 
 def uk_location(root, db, value):
     """A postcode may be looked up remotely. Free text stays on this computer."""
-    from .postcodes import resolve
-
     try:
         lon, lat = locate(db, value)
     except ValueError as err:
@@ -282,11 +282,12 @@ def locate(db, value):
         except ValueError:
             pass
     if isinstance(value, str):
+        code = postcode_key(value)
         rows = (
             db.execute(
                 """SELECT (x+east)/2,(y+north)/2,tags FROM features
                             WHERE label=? COLLATE NOCASE OR postcode=?""",
-                (value.strip(), value.upper().replace(" ", "")),
+                (value.strip(), code or value.upper().replace(" ", "")),
             ).fetchall()
             if value.strip()
             else []
@@ -294,6 +295,12 @@ def locate(db, value):
         places = [r for r in rows if json.loads(r[2]).get("place") in PLACES]
         rows = places or rows
         if not rows:
+            if code:
+                # A full postcode can use the disk cache without a county-wide
+                # scan for similarly spelled place names.
+                raise ValueError(
+                    f"No local match for {value!r}. Use latitude,longitude."
+                )
             choices = {name.casefold(): name for name in _places(db)}
             close = get_close_matches(
                 value.strip().casefold(), choices, n=3, cutoff=0.68
