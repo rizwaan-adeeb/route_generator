@@ -11,7 +11,7 @@ from unittest.mock import patch
 import requests
 
 from ai_router.data import connect, has_tidal_tags
-from ai_router.localmaps import map_folder
+from ai_router.localmaps import has_megalith_tags, map_folder
 
 XML = b"""<osm><meta osm_base="2026-01-01T00:00:00Z"/>
 <node id="3" lat="52.933" lon="-4.522"><tag k="tidal" v="yes"/></node>
@@ -87,3 +87,21 @@ class TidalMapData(TestCase):
         self.assertNotEqual(larger, self.folder)
         self.assertEqual(map_folder(self.root, self.centre, 1000), larger)
         self.get.assert_called_once()
+
+    def test_megalith_refresh_retains_best_legacy_map_offline(self):
+        self.downgrade()
+        larger = map_folder(self.root, self.centre, 3000)
+        with closing(sqlite3.connect(larger / "county.sqlite")) as db:
+            db.execute("PRAGMA user_version = 1")
+        self.get.side_effect = requests.Timeout
+        folder = map_folder(
+            self.root, self.centre, 1000, refresh_tides=True, refresh_megaliths=True
+        )
+        self.assertEqual(folder, larger)
+        with closing(connect(folder)) as db:
+            self.assertTrue(has_tidal_tags(db))
+            self.assertFalse(has_megalith_tags(db))
+        self.get.side_effect = None
+        folder = map_folder(self.root, self.centre, 1000, refresh_megaliths=True)
+        with closing(connect(folder)) as db:
+            self.assertTrue(has_megalith_tags(db))
