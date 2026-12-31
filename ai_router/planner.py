@@ -515,7 +515,7 @@ def _advantages(walk, chosen, prefer):
     share = walk.landscape.get("coast", 0)
     if "coast" in prefer and all(
         share - (prior := other.landscape.get("coast", 0)) >= 0.15 - 1e-9
-        and share * walk.km > prior * other.km
+        and share * walk.km - prior * other.km >= 0.05 - 1e-9
         for other in chosen
     ):
         yield "More coastal walking"
@@ -524,7 +524,9 @@ def _advantages(walk, chosen, prefer):
         if value is not None and all(
             (prior := getattr(other, metric)) is not None
             and prior - value >= minimum - 1e-9
-            and (metric != "repeat" or value * walk.km < prior * other.km)
+            and (
+                metric != "repeat" or prior * other.km - value * walk.km >= 0.05 - 1e-9
+            )
             for other in chosen
         ):
             yield label

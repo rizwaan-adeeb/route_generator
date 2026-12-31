@@ -115,3 +115,13 @@ class RankingTests(unittest.TestCase):
         self.assertEqual(
             diverse(self.g, [self.best, shorter], 2, ("coast",))[1].role, "Shorter walk"
         )
+
+    def test_equal_metres_are_not_gains_when_shares_change(self):
+        first = replace(self.best, km=5.1, landscape={"coast": 0.30})
+        second = self.other(km=3.4, landscape={"coast": 0.45})
+        self.assertEqual(
+            diverse(self.g, [first, second], 2, ("coast",))[1].role, "Shorter walk"
+        )
+        first = replace(self.best, km=3.4, repeat=0.45)
+        second = self.other(km=5.1, repeat=0.30)
+        self.assertEqual(diverse(self.g, [first, second], 2)[1].role, "Different route")
