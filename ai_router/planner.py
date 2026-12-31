@@ -150,6 +150,7 @@ class Walk:
     coastal_notes: tuple = ()
     effort: str = "unknown"
     technical: str = "unknown"
+    role: str = ""
 
     def summary(self):
         physical = (
@@ -500,19 +501,77 @@ def single_changes(area, raw, request, terrain, baselines):
     return best
 
 
-def diverse(G, walks, number):
-    chosen = []
-    for w in sorted(walks, key=lambda w: (-w.score, w.km)):
-        # Weighted Jaccard ignores traversal direction and minor detours.
-        if any(
-            sum(G.edges[e]["length"] for e in a.edges & w.edges)
-            >= 0.8 * sum(G.edges[e]["length"] for e in a.edges | w.edges)
-            for a in chosen
+# Label only reductions large enough to matter against every earlier walk.
+_TRADEOFFS = (
+    ("road_km", 0.2, "Less road walking"),
+    ("ascent", 30, "Less climbing"),
+    ("grade", 5, "Lower peak gradient"),
+    ("repeat", 0.05, "Less retracing"),
+    ("km", 0.5, "Shorter walk"),
+)
+
+
+def _advantages(walk, chosen, prefer):
+    share = walk.landscape.get("coast", 0)
+    if "coast" in prefer and all(
+        share - (prior := other.landscape.get("coast", 0)) >= 0.15 - 1e-9
+        and share * walk.km > prior * other.km
+        for other in chosen
+    ):
+        yield "More coastal walking"
+    for metric, minimum, label in _TRADEOFFS:
+        value = getattr(walk, metric)
+        if value is not None and all(
+            (prior := getattr(other, metric)) is not None
+            and prior - value >= minimum - 1e-9
+            and (metric != "repeat" or value * walk.km < prior * other.km)
+            for other in chosen
         ):
-            continue
-        chosen.append(w)
-        if len(chosen) == number:
+            yield label
+
+
+def _similarity(G, left, right):
+    """Length-weighted Jaccard on unique, direction-independent segments."""
+    shared = sum(G.edges[e]["length"] for e in left.edges & right.edges)
+    total = sum(G.edges[e]["length"] for e in left.edges | right.edges)
+    return shared / total if total else 1.0
+
+
+def diverse(G, walks, number, prefer=()):
+    """Keep the best match, then reward useful differences without changing scores."""
+    ranked = sorted(walks, key=lambda w: (-w.score, w.km))
+    if not ranked or number <= 0:
+        return []
+    chosen = [replace(ranked[0], role="Best match")]
+    remaining = [(walk, 0.0) for walk in ranked[1:]]
+    while remaining and len(chosen) < number:
+        pending = []
+        best = None
+        used = {w.role for w in chosen}
+        for walk, previous in remaining:
+            gap = ranked[0].score - walk.score
+            if gap > 0.35 + 1e-9:
+                break  # Later candidates have an equal or lower match.
+            similarity = max(previous, _similarity(G, walk, chosen[-1]))
+            if similarity >= 0.8:
+                continue
+            advantages = list(_advantages(walk, chosen, prefer))
+            # A shorter or less repetitive walk alone cannot justify a poor match.
+            if gap > 0.20 + 1e-9 and not any(
+                label not in ("Less retracing", "Shorter walk") for label in advantages
+            ):
+                continue
+            role = next((label for label in advantages if label not in used), None)
+            utility = walk.score - 0.12 * similarity + (0.05 if role else 0)
+            if best is None or utility > best[0]:
+                best = utility, len(pending), role
+            pending.append((walk, similarity))
+        if best is None:
             break
+        _, index, role = best
+        choice, _ = pending.pop(index)
+        chosen.append(replace(choice, role=role or "Different route"))
+        remaining = pending
     return chosen
 
 
@@ -741,7 +800,7 @@ class Planner:
         return Result(
             r,
             area,
-            diverse(area.G, walks, number),
+            diverse(area.G, walks, number, r.prefer),
             len(raw),
             offsets,
             [start] + ([end] if end else []),
