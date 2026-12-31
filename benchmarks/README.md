@@ -31,3 +31,8 @@ maps. It runs two passes with one planner, with HTTP downloads disabled.
 Override the two circular walks' starting postcode with `WALK_EDIT` if its
 map and postcode are already cached. Timings are observations for the local
 cache and hardware. Compare like-for-like maps and settings.
+
+Run `.venv/bin/python -m benchmarks.edits` to compare a fresh Nefyn search
+with a preference edit in the same planner. It checks that both return the
+same ordered paths, scores and warnings, then reports median planning times.
+The postcode and map must already be cached.
