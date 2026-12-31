@@ -516,6 +516,10 @@ def diverse(G, walks, number):
     return chosen
 
 
+# Larger windows can still be planned, without a second in-memory graph.
+MAX_CACHED_NODES = 25_000
+
+
 def _map_version(folder):
     path = Path(folder) / "county.sqlite"
     try:
@@ -553,8 +557,11 @@ class Planner:
             if version != _map_version(version[0].parent):
                 return Area(db, centre, radius, avoid)
             if self._cached_area is None or self._cached_area[0] != key:
+                self._cached_area = None
                 area = Area(db, centre, radius, avoid)
-                if version != _map_version(version[0].parent):
+                if len(area.G) > MAX_CACHED_NODES or version != _map_version(
+                    version[0].parent
+                ):
                     return area
                 self._cached_area = key, area
             template = self._cached_area[1]

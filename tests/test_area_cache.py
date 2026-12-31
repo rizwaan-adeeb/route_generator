@@ -83,6 +83,12 @@ class AreaCacheTests(TestCase):
         self.assertNotEqual(first.area.stamp, second.area.stamp)
         self.assertEqual(second.area.stamp, self.planner.plan(self.walk).area.stamp)
 
+    def test_oversized_graph_is_still_routable_but_not_retained(self):
+        with patch("ai_router.planner.MAX_CACHED_NODES", 1):
+            for _ in range(2):
+                self.assertTrue(self.planner.plan(self.walk).walks)
+        self.assertEqual(self.build.call_count, 2)
+
     def test_parallel_calls_share_only_the_template(self):
         with ThreadPoolExecutor(3) as workers:
             results = list(workers.map(self.planner.plan, [self.walk] * 3))
