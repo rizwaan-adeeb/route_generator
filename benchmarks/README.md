@@ -24,3 +24,10 @@ Each case combines one connected grid, walk type and distance. Seeds 0–24 prod
 A hit means at least one of up to 40 candidates has the correct endpoints, shape and distance. Both modes use search seed 0 and only path edges. The anchor diagnostic supplies every grid node as an optional waypoint, affecting both sampling and preliminary scoring.
 
 This measures candidate coverage on small synthetic networks. It omits real terrain, barriers, road limits, facilities, ranking, and planner filtering. A missed target here is possible by construction. A failed real-world search may also reflect a genuinely infeasible request.
+
+Run `.venv/bin/python -m benchmarks.timing` from the project root to
+time planning and export separately on prepared Oxfordshire and cached Nefyn
+maps. It runs two passes with one planner, with HTTP downloads disabled.
+Override the two circular walks' starting postcode with `WALK_EDIT` if its
+map and postcode are already cached. Timings are observations for the local
+cache and hardware. Compare like-for-like maps and settings.
