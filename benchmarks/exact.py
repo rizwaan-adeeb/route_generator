@@ -113,21 +113,33 @@ def main():
         action="store_true",
         help="check out-and-back on grid seeds 100–174",
     )
+    parser.add_argument(
+        "--loop-holdout",
+        action="store_true",
+        help="check circular routes on grid seeds 100–174",
+    )
     args = parser.parse_args()
-    if args.holdout:
+    if args.holdout or args.loop_holdout:
         graphs = [
             (seed, graph)
             for seed in range(100, 175)
             if nx.is_connected(graph := grid(seed))
         ]
-        total, default, anchors = evaluate(graphs, "out-and-back", args.misses)
+        kind = "circular" if args.loop_holdout else "out-and-back"
+        expected, baseline, anchored = (
+            (117, 85, 85) if args.loop_holdout else (379, 252, 371)
+        )
+        total, default, anchors = evaluate(graphs, kind, args.misses)
         print(
             f"{len(graphs)} holdout grids, {default}/{total} default hits, {anchors}/{total} anchor hits"
         )
         if args.check and (
-            len(graphs) != 58 or total != 379 or default < 252 or anchors < 371
+            len(graphs) != 58
+            or total != expected
+            or default < baseline
+            or anchors < anchored
         ):
-            raise SystemExit("Holdout benchmark fell below its Phase 3 baseline.")
+            raise SystemExit("Holdout benchmark fell below its recorded baseline.")
         return
     graphs = [
         (seed, graph) for seed in range(25) if nx.is_connected(graph := grid(seed))
