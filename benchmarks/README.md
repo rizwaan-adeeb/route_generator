@@ -92,3 +92,16 @@ lower ascent or less road walking. The app can show fewer than three walks
 if candidates are too similar or score poorly. Selection is greedy, so the
 displayed set need not be the largest set of distinct candidates. Separate
 footways along one road can count as distinct edges in the overlap metric.
+
+| Cached search | Phase 5 mean overlap | Phase 6 mean overlap |
+| --- | ---: | ---: |
+| Nefyn circular | 29% | 8% |
+| Nefyn out-and-back | 68% | 68% |
+| Watlington to Pyrton | 69% | 48% |
+| Watlington with parking | 16% | 9% |
+| Christmas Common timed | 22% | 9% |
+
+All five kept the same highest-scoring walk. The Watlington parking
+shortlist's third walk went from 163 m to 135 m of ascent and from 4.45 km
+to 2.60 km on mapped roads. Timing runs on this Mac took roughly 0.1–2.6 s
+per search across both versions.
