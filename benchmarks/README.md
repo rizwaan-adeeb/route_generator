@@ -36,3 +36,22 @@ Run `.venv/bin/python -m benchmarks.edits` to compare a fresh Nefyn search
 with a preference edit in the same planner. It checks that both return the
 same ordered paths, scores and warnings, then reports median planning times.
 The postcode and map must already be cached.
+
+## Phase 4 out-and-back results
+
+When direct candidates miss the distance range or required stops, the
+planner uses spare slots in its six-waypoint search to try longer outward
+legs. Timed walks retain their existing search. A direct distance match
+that later fails the road or terrain limit can still prevent the fallback.
+
+| Test | Phase 3 default | Phase 4 default |
+| --- | ---: | ---: |
+| Original out-and-back grids | 95/145 | 142/145 |
+| Separate holdout grids | 252/379 | 371/379 |
+| Original circular grids | 26/29 | 26/29 |
+| Original targeted point-to-point grids | 42/71 | 42/71 |
+
+Run `.venv/bin/python -m benchmarks.exact --check --holdout` for seeds
+100–174. Both comparisons use the same 40-candidate budget. The cached
+7 km Nefyn and 90-minute Christmas Common cases returned the same
+ordered walks and rejection counts in both versions.
