@@ -69,6 +69,7 @@ POIS = AMENITIES | {
     "viewpoint",
     "picnic_site",
     "historic",
+    "megalith",
     "waterfall",
     "attraction",
     "station",
@@ -125,7 +126,51 @@ def walkable(t):
     return h in PATHS | ROADS
 
 
+_STONE_TYPES = {
+    "menhir": "Standing stone",
+    "standing_stone": "Standing stone",
+    "standing_stones": "Standing stones",
+    "stone_circle": "Stone circle",
+    "stone_row": "Stone row",
+    "stone_alignment": "Stone alignment",
+    "dolmen": "Dolmen",
+    "passage_grave": "Passage grave",
+    "passage_tomb": "Passage tomb",
+    "megalithic_tomb": "Megalithic tomb",
+    "cromlech": "Cromlech",
+}
+_STONE_KEYS = (
+    "megalith_type",
+    "megalithic_type",
+    "megalith",
+    "archaeological_site",
+    "site_type",
+    "historic",
+)
+
+
+def megalith_name(t):
+    """Use explicit classifications only. Names and generic archaeology are ambiguous."""
+    label = None
+    for key in _STONE_KEYS:
+        if key not in t:
+            continue
+        for raw in t[key].split(";"):
+            value = raw.strip().lower().replace(" ", "_").replace("-", "_")
+            if key.startswith("megalith") and value in ("long_barrow", "alignment"):
+                return "Long barrow" if value == "long_barrow" else "Stone alignment"
+            if value in _STONE_TYPES:
+                return _STONE_TYPES[value]
+            if value in ("megalith", "megalithic", "megaliths") or (
+                key == "megalith" and value == "yes"
+            ):
+                label = "Megalith"
+    return label
+
+
 def category(t):
+    if megalith_name(t):
+        return "megalith"
     if t.get("amenity") in AMENITIES:
         return t["amenity"]
     if t.get("tourism") in ("viewpoint", "picnic_site", "attraction"):
@@ -381,7 +426,12 @@ class Area:
                 self.stops.append(
                     Stop(
                         kind,
-                        t.get("name", kind.replace("_", " ").title()),
+                        t.get("name")
+                        or (
+                            megalith_name(t)
+                            if kind == "megalith"
+                            else kind.replace("_", " ").title()
+                        ),
                         centre,
                         n,
                         offset,

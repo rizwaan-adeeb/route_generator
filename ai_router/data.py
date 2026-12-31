@@ -25,6 +25,11 @@ KEYS = {
     "landuse",
     "waterway",
     "historic",
+    "site_type",
+    "archaeological_site",
+    "megalith_type",
+    "megalithic_type",
+    "megalith",
     "place",
     "addr:postcode",
     "barrier",
@@ -104,7 +109,8 @@ def fetch(folder):
 
 
 # County version 1 retained tidal tags but skipped standalone access nodes.
-COUNTY_VERSION = 2
+# Version 3 retains megalith classifications even without a historic tag.
+COUNTY_VERSION = 3
 
 
 def ensure_access_index(folder):
