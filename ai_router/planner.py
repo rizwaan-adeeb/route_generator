@@ -2,10 +2,12 @@
 
 from collections import Counter
 from contextlib import closing
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from math import ceil, dist, inf, isfinite
 from pathlib import Path
+from threading import Lock
 
 from .data import connect, county_boundary, ensure_access_index, has_tidal_tags
 from .data import uk_location as locate
@@ -514,11 +516,51 @@ def diverse(G, walks, number):
     return chosen
 
 
+def _map_version(folder):
+    path = Path(folder) / "county.sqlite"
+    try:
+        # WAL commits can leave the main file unchanged.
+        if path.with_name("county.sqlite-wal").exists():
+            return None
+        stat = path.stat()
+    except OSError:
+        return None
+    return (
+        path,
+        stat.st_dev,
+        stat.st_ino,
+        stat.st_size,
+        stat.st_mtime_ns,
+        stat.st_ctime_ns,
+    )
+
+
 class Planner:
     def __init__(self, data="data"):
         self.data = Path(data)
         ensure_access_index(self.data)
         self.terrain = Terrain(data)
+        self._cache_lock = Lock()
+        self._cached_area = None
+
+    def _area(self, db, version, centre, radius, avoid, indexed):
+        # Check the pre-open snapshot before a hit and again after construction.
+        # An atomic map replacement must never cache old rows under a new key.
+        if version is None:
+            return Area(db, centre, radius, avoid)
+        key = version, centre, radius, frozenset(avoid), indexed
+        with self._cache_lock:
+            if version != _map_version(version[0].parent):
+                return Area(db, centre, radius, avoid)
+            if self._cached_area is None or self._cached_area[0] != key:
+                area = Area(db, centre, radius, avoid)
+                if version != _map_version(version[0].parent):
+                    return area
+                self._cached_area = key, area
+            template = self._cached_area[1]
+        # Edge scenery is mutable and callers can edit returned stops and graphs.
+        # Copying the template preserves NetworkX neighbour insertion order.
+        return deepcopy(template)
 
     def plan(self, request, number=3):
         r = request
@@ -532,6 +574,7 @@ class Planner:
         target_km = r.km
         if timed_return:
             target_km = min(20, (r.total_minutes - r.break_minutes) * r.speed_kmh / 60)
+        version = _map_version(self.data)
         with closing(connect(self.data)) as db:
             lon, lat = locate(self.data, db, r.start)
             start = project(lon, lat)
@@ -582,7 +625,7 @@ class Planner:
             if local and "tidal" in r.avoid and not indexed:
                 local = False
             if local:
-                area = Area(db, start, radius, r.avoid)
+                area = self._area(db, version, start, radius, r.avoid, indexed)
                 area.tidal_data = indexed
         if not local:
             from .localmaps import map_folder
@@ -590,13 +633,14 @@ class Planner:
             folder = map_folder(
                 self.data, start, radius, refresh_tides="tidal" in r.avoid
             )
+            version = _map_version(folder)
             with closing(connect(folder)) as db:
                 indexed = has_tidal_tags(db)
                 if not indexed and "tidal" in r.avoid:
                     raise ValueError(
                         "This older map lacks tidal tags. Reconnect and retry to update it before excluding mapped tidal sections."
                     )
-                area = Area(db, start, radius, r.avoid)
+                area = self._area(db, version, start, radius, r.avoid, indexed)
                 area.tidal_data = indexed
         area.downloaded = not local
         area.northern = -8.3 <= lon <= -5.4 and 53.95 <= lat <= 55.35
