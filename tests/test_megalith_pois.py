@@ -44,6 +44,21 @@ class MegalithTests(unittest.TestCase):
         )
         self.assertTrue(all(s.linked for s in a.stops))
 
+    def test_monument_inside_path_requires_shared_node(self):
+        ring = [
+            (10, -20, -20),
+            (11, 20, -20),
+            (12, 20, 20),
+            (13, -20, 20),
+            (10, -20, -20),
+        ]
+        for first in [(1, 0, 0), ring[0]]:
+            a = area(
+                feature(-1, [first, (2, 10, 0)], highway="path"),
+                feature(-2, ring, megalith_type="stone_circle"),
+            )
+            self.assertEqual(a.stops[0].linked, first == ring[0])
+
     def test_version_two_upgrade_keeps_standalone_tags_on_nodes_and_ways(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         with closing(sqlite3.connect(root / "county.sqlite")) as db:

@@ -405,7 +405,8 @@ class Area:
                 if not poly.is_valid:
                     continue
                 centre = tuple(poly.representative_point().coords[0])
-                if not linked:
+                # A path inside a monument boundary need not reach the stones.
+                if not linked and kind != "megalith":
                     radius_m = max(math.dist(centre, p) for p in xy)
                     linked = [
                         self.nodes[i]
