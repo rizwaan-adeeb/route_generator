@@ -80,6 +80,14 @@ class DirectionTests(unittest.TestCase):
                 self.assertIn("Terrain hard", desc)
                 self.assertIn("Steep path & steps", desc)
 
+    def test_route_role_is_visible_without_changing_walk_number(self):
+        self.walk.role = "Less climbing"
+        with TemporaryDirectory() as folder:
+            report = self.result.export(folder).read_text()
+            self.assertIn(
+                "Walk 1 · 0.80 km<span><strong>Less climbing</strong></span>", report
+            )
+
     def test_garmin_names_omit_search_and_distinguish_direction(self):
         self.result.request.start = "Private postcode"
         with TemporaryDirectory() as folder:

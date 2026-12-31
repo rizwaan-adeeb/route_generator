@@ -104,7 +104,8 @@ def main():
         if result.request.total_minutes:
             total = int(w.minutes) + result.request.break_minutes
             timing = f" · {total} min including break · {result.request.total_minutes - total} min spare"
-        print(f"{i}. {w.summary()}{timing}")
+        role = f"{w.role} · " if w.role else ""
+        print(f"{i}. {role}{w.summary()}{timing}")
         print(f"    Physical effort {w.effort} · Terrain {w.technical}")
         for warning in (*w.coastal_notes, *w.warnings):
             print("   ", warning)

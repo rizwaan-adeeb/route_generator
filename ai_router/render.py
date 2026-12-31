@@ -373,9 +373,10 @@ def export(result, folder):
             if missing
             else ""
         )
+        role = f"<span><strong>{escape(w.role)}</strong></span>" if w.role else ""
         tabs.append(
             f'<button onclick="showWalk({i - 1})">Walk {i} · {w.km:.2f} km'
-            f"<span>{w.difficulty.capitalize()} · {ascent} · longest road {w.longest_road_m:.0f} m</span>"
+            f"{role}<span>{w.difficulty.capitalize()} · {ascent} · longest road {w.longest_road_m:.0f} m</span>"
             f'{shore_line}{duration}<span class="finish" hidden></span></button>'
         )
         start = result.area.G.nodes[w.path[0]]
