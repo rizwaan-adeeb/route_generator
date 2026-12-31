@@ -11,7 +11,7 @@ The first command checks aggregate coverage against the baseline. It exits with 
 
 ## Baseline
 
-Measured at commit `68d913a` with Python 3.12.10 and NetworkX 3.4.2. The same inputs and library versions make graph ordering and sampling reproducible.
+Measured at commit `68d913a` with Python 3.12.10 and NetworkX 3.4.2. Use these versions when reproducing the baseline. The random draws follow NetworkX grid edge insertion order, which can vary between releases.
 
 | Walk | Feasible cases | Default hits | All-node anchor hits |
 | --- | ---: | ---: | ---: |
@@ -21,7 +21,7 @@ Measured at commit `68d913a` with Python 3.12.10 and NetworkX 3.4.2. The same in
 
 Each case combines one connected grid, walk type and distance. Seeds 0–24 produce 4 × 3 grids with a 0.18 edge removal probability and synthetic lengths of 180–400 m in 10 m steps. We keep 23 connected grids. From one corner, we enumerate all simple outward legs, simple loops and simple paths to the opposite corner. Out-and-back distances include the exact reverse leg. A target from 1 to 4 km in 500 m steps is feasible if any such walk falls within ±10%.
 
-A hit means at least one of up to 40 candidates has the correct endpoints, shape and distance. Both modes use search seed 0 and only path edges. The anchor diagnostic supplies every grid node as an optional waypoint, affecting both sampling and preliminary scoring.
+A hit means at least one of up to 40 candidates has the correct endpoints, shape and distance. Both modes use search seed 0 and only path edges. Default supplies no optional waypoints. The anchor diagnostic supplies every grid node as an optional waypoint, affecting both sampling and preliminary scoring.
 
 This measures candidate coverage on small synthetic networks. It omits real terrain, barriers, road limits, facilities, ranking, and planner filtering. A missed target here is possible by construction. A failed real-world search may also reflect a genuinely infeasible request.
 
