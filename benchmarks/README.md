@@ -78,3 +78,17 @@ and longest road sections. The sampled Nefyn and Watlington searches
 kept the same displayed routes. The 500 m road cap on the 8 km Nefyn loop
 still produced zero matches. This benchmark does not establish feasibility
 when the planner returns no walk.
+
+## Phase 6 displayed route diversity
+
+Run `.venv/bin/python -m benchmarks.ranking` with cached Oxfordshire and
+Nefyn maps. The benchmark prints planning time, mean and maximum pairwise
+overlap, and each displayed walk's score, ascent, road exposure and shoreline
+share. Overlap divides shared mapped edge length by the combined length of
+unique edges, ignoring direction.
+
+Alternatives compete on match, overlap and measurable advantages such as
+lower ascent or less road walking. The app can show fewer than three walks
+if candidates are too similar or score poorly. Selection is greedy, so the
+displayed set need not be the largest set of distinct candidates. Separate
+footways along one road can count as distinct edges in the overlap metric.
